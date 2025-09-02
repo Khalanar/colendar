@@ -54,8 +54,7 @@ const ORDER_KEY = 'eventOrder';
 marked.use({
   renderer: {
     link(href, title, text) {
-      // Debug: log what we're receiving
-      console.log('Marked renderer called with:', { href, title, text });
+
 
       // Handle different parameter formats that marked might use
       let actualHref, actualTitle, actualText;
@@ -72,12 +71,10 @@ marked.use({
         actualText = text;
       } else {
         // Fallback for invalid cases
-        console.log('Falling back due to invalid href');
         return `<a href="#" target="_blank" rel="noopener noreferrer">link</a>`;
       }
 
-      const isGoogleMaps = actualHref.includes('maps.google.com') || actualHref.includes('goo.gl/maps') || actualHref.includes('maps.app.goo.gl');
-      const qrButton = isGoogleMaps ? `<button class="qr-button" onclick="showQRCode('${actualHref}')" title="Show QR code">📱</button>` : '';
+      const qrButton = `<button class="qr-button" onclick="showQRCode('${actualHref}')" title="Show QR Code">QR</button>`;
       return `<a href="${actualHref}" target="_blank" rel="noopener noreferrer"${actualTitle ? ` title="${actualTitle}"` : ''}>${actualText}</a>${qrButton}`;
     }
   }
@@ -363,7 +360,17 @@ function renderDayItemsPanel() {
   if (dayPanelTitleEl) dayPanelTitleEl.textContent = `${formatDate(state.dayItemsDate)}`;
   dayItemsListEl.innerHTML = '';
   const items = getCachedItemsForDate(state.dayItemsDate);
-  items.sort((a,b) => (a.time||'').localeCompare(b.time||'') || a.event_id - b.event_id || a.id - b.id);
+  // Sort items by start time first, then by event_id, then by id
+  items.sort((a,b) => {
+    if (a.time && b.time) {
+      return a.time.localeCompare(b.time);
+    }
+    // Items without time go to the end
+    if (a.time && !b.time) return -1;
+    if (!a.time && b.time) return 1;
+    // If both have no time or same time, sort by event_id then id
+    return a.event_id - b.event_id || a.id - b.id;
+  });
   if (items.length === 0) {
     const empty = document.createElement('div');
     empty.className = 'empty-day';
@@ -605,7 +612,18 @@ async function onCellHoverIn(e, dateStr) {
     return;
   }
 
-  const lines = itemsOnDate.slice(0, 6).map(it => {
+  // Sort items by start time before displaying in tooltip
+  const sortedItems = itemsOnDate.slice().sort((a, b) => {
+    if (a.time && b.time) {
+      return a.time.localeCompare(b.time);
+    }
+    // Items without time go to the end
+    if (a.time && !b.time) return -1;
+    if (!a.time && b.time) return 1;
+    return 0;
+  });
+
+  const lines = sortedItems.slice(0, 6).map(it => {
     const ev = state.events.find(e => e.id === it.event_id);
     const color = ev?.color ?? '#999';
           const time = it.time ? ` @${escapeHtml(it.time)}` : '';
@@ -2171,12 +2189,12 @@ function showQRCode(url) {
   modal.innerHTML = `
     <div class="qr-modal-content">
       <div class="qr-modal-header">
-        <h3>Scan QR Code</h3>
+        <h3>QR Code</h3>
         <button class="qr-close-btn" onclick="closeQRModal()">×</button>
       </div>
       <div class="qr-modal-body">
         <img src="${qrCodeUrl}" alt="QR Code" />
-        <p>Scan this QR code with your phone to open the location in Google Maps</p>
+        <p>Scan this QR code with your phone</p>
       </div>
     </div>
   `;
@@ -2197,3 +2215,7 @@ function closeQRModal() {
     modal.remove();
   }
 }
+
+// Make functions globally available
+window.showQRCode = showQRCode;
+window.closeQRModal = closeQRModal;
