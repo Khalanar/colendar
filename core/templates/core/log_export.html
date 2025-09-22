@@ -1,0 +1,168 @@
+{% extends 'core/base.html' %}
+{% load static %}
+
+{% block title %}Export Log Data{% endblock %}
+{% block page_title %}Export Log Data{% endblock %}
+
+{% block top_actions %}
+<a href="/log/" class="button">Back to Log</a>
+{% endblock %}
+
+{% block content %}
+<div class="export-container">
+    <h2>Export All Log Data</h2>
+    <p>This will export all your meals, feelings, stools, pills, and food items as JSON.</p>
+
+    <div class="export-actions">
+        <button id="loadDataBtn" class="btn btn-primary">Load Export Data</button>
+        <button id="copyBtn" class="btn btn-secondary" disabled>Copy to Clipboard</button>
+    </div>
+
+    <div class="export-textarea-container">
+        <textarea id="exportData" readonly placeholder="Click 'Load Export Data' to fetch your data..."></textarea>
+    </div>
+
+    <div id="status" class="status-message"></div>
+</div>
+
+<style>
+.export-container {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px;
+}
+
+.export-actions {
+    margin: 20px 0;
+    display: flex;
+    gap: 10px;
+}
+
+.export-textarea-container {
+    margin: 20px 0;
+}
+
+#exportData {
+    width: 100%;
+    height: 500px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    padding: 15px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    background-color: #f9f9f9;
+    resize: vertical;
+}
+
+.status-message {
+    margin-top: 10px;
+    padding: 10px;
+    border-radius: 4px;
+    display: none;
+}
+
+.status-message.success {
+    background-color: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+}
+
+.status-message.error {
+    background-color: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
+}
+
+.btn {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.btn-primary {
+    background-color: #007bff;
+    color: white;
+}
+
+.btn-primary:hover {
+    background-color: #0056b3;
+}
+
+.btn-secondary {
+    background-color: #6c757d;
+    color: white;
+}
+
+.btn-secondary:hover {
+    background-color: #545b62;
+}
+
+.btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const loadBtn = document.getElementById('loadDataBtn');
+    const copyBtn = document.getElementById('copyBtn');
+    const textarea = document.getElementById('exportData');
+    const status = document.getElementById('status');
+
+    loadBtn.addEventListener('click', async function() {
+        loadBtn.disabled = true;
+        loadBtn.textContent = 'Loading...';
+        status.style.display = 'none';
+
+        try {
+            const response = await fetch('/api/export/full-log');
+            if (!response.ok) {
+                throw new Error(`HTTP ${response.status}: ${response.statusText}`);
+            }
+
+            const data = await response.json();
+            textarea.value = JSON.stringify(data, null, 2);
+            copyBtn.disabled = false;
+
+            showStatus('Data loaded successfully!', 'success');
+        } catch (error) {
+            showStatus(`Error loading data: ${error.message}`, 'error');
+        } finally {
+            loadBtn.disabled = false;
+            loadBtn.textContent = 'Load Export Data';
+        }
+    });
+
+    copyBtn.addEventListener('click', function() {
+        textarea.select();
+        textarea.setSelectionRange(0, 99999); // For mobile devices
+
+        try {
+            document.execCommand('copy');
+            showStatus('Data copied to clipboard!', 'success');
+        } catch (err) {
+            // Fallback for modern browsers
+            navigator.clipboard.writeText(textarea.value).then(() => {
+                showStatus('Data copied to clipboard!', 'success');
+            }).catch(() => {
+                showStatus('Failed to copy data. Please select and copy manually.', 'error');
+            });
+        }
+    });
+
+    function showStatus(message, type) {
+        status.textContent = message;
+        status.className = `status-message ${type}`;
+        status.style.display = 'block';
+
+        // Hide after 3 seconds
+        setTimeout(() => {
+            status.style.display = 'none';
+        }, 3000);
+    }
+});
+</script>
+{% endblock %}

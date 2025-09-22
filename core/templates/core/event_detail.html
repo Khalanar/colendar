@@ -87,6 +87,85 @@
             background: var(--border);
         }
 
+        /* QR Modal Styles */
+        .qr-modal {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(0, 0, 0, 0.5);
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            z-index: 1000;
+        }
+
+        .qr-modal-content {
+            background: var(--panel);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            max-width: 400px;
+            width: 90%;
+            box-shadow: 0 20px 25px -5px rgba(0, 0, 0, 0.1);
+        }
+
+        .qr-modal-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: center;
+            padding: 16px 20px;
+            border-bottom: 1px solid var(--border);
+        }
+
+        .qr-modal-header h3 {
+            margin: 0;
+            font-size: 16px;
+            color: var(--text-primary);
+        }
+
+        .qr-close-btn {
+            background: none;
+            border: none;
+            font-size: 20px;
+            cursor: pointer;
+            color: var(--muted);
+            padding: 0;
+            width: 24px;
+            height: 24px;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border-radius: 4px;
+            transition: background-color 0.2s ease;
+        }
+
+        .qr-close-btn:hover {
+            background-color: var(--bg-hover);
+            color: var(--text-primary);
+        }
+
+        .qr-modal-body {
+            padding: 20px;
+            text-align: center;
+        }
+
+        .qr-modal-body img {
+            max-width: 100%;
+            height: auto;
+            border-radius: 8px;
+            margin-bottom: 12px;
+        }
+
+        .qr-modal-body p {
+            margin: 0;
+            color: var(--muted);
+            font-size: 14px;
+            line-height: 1.4;
+        }
+
+
+
         .items-section {
             background: var(--panel);
             border-radius: 12px;
@@ -318,6 +397,9 @@
                 <button class="btn btn-secondary" onclick="editEvent()">
                     ✏️ Edit
                 </button>
+                <button class="btn btn-secondary" onclick="showQRCode('https://maps.google.com/?q={{ event.title }}')">
+                    QR
+                </button>
                 <button class="btn btn-secondary" onclick="deleteEvent()">
                     🗑️ Delete
                 </button>
@@ -548,6 +630,48 @@
 
         // Keep existing API for button compatibility
         function editEvent() { showEditModal(); }
+
+                // QR Code Functions
+        function showQRCode(url) {
+            // Create QR code using a simple API
+            const qrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=200x200&data=${encodeURIComponent(url)}`;
+
+            // Create modal
+            const modal = document.createElement('div');
+            modal.className = 'qr-modal';
+            modal.innerHTML = `
+                <div class="qr-modal-content">
+                    <div class="qr-modal-header">
+                        <h3>QR Code</h3>
+                        <button class="qr-close-btn" onclick="closeQRModal()">×</button>
+                    </div>
+                    <div class="qr-modal-body">
+                        <img src="${qrCodeUrl}" alt="QR Code" />
+                        <p>Scan this QR code with your phone</p>
+                    </div>
+                </div>
+            `;
+
+            document.body.appendChild(modal);
+
+            // Close modal when clicking outside
+            modal.addEventListener('click', (e) => {
+                if (e.target === modal) {
+                    closeQRModal();
+                }
+            });
+        }
+
+        function closeQRModal() {
+            const modal = document.querySelector('.qr-modal');
+            if (modal) {
+                modal.remove();
+            }
+        }
+
+        // Make functions globally available
+        window.showQRCode = showQRCode;
+        window.closeQRModal = closeQRModal;
 
         async function deleteEvent() {
             if (!confirm('Are you sure you want to delete this event? This will also delete all its items.')) {

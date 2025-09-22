@@ -1,0 +1,155 @@
+{% extends 'core/base.html' %}
+{% load static %}
+
+{% block title %}Colendar Log{% endblock %}
+{% block page_title %}Log{% endblock %}
+
+{% block html_class %}log-page{% endblock %}
+{% block body_class %}log-page{% endblock %}
+
+{% block top_actions %}
+<a href="/" class="button">Home</a>
+<button id="todayBtn">Today</button>
+{% endblock %}
+
+{% block content %}
+        <section class="calendar-panel">
+          <div id="calendar"></div>
+        </section>
+        <aside class="sidebar" id="sidebar">
+          <div class="day-panel" id="dayPanel">
+            <div class="panel-header">
+              <h2 id="dayPanelTitle">Log for</h2>
+            </div>
+            <div id="dayItemsList"></div>
+          </div>
+        </aside>
+
+    <!-- Meal dialog -->
+    <dialog id="mealDialog">
+      <form method="dialog" id="mealForm">
+        <h3>Add Meal</h3>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="mealTime">Time</label>
+            <input type="time" id="mealTime" />
+          </div>
+        </div>
+        <div class="form-group">
+          <label for="mealText">What did you eat?</label>
+          <textarea id="mealText" rows="4" placeholder="e.g., 2 eggs, oatmeal with milk"></textarea>
+        </div>
+        <menu>
+          <button type="button" id="cancelMeal">Cancel</button>
+          <button type="submit" id="saveMeal">Track</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <!-- Feeling dialog -->
+    <dialog id="feelingDialog">
+      <form method="dialog" id="feelingForm">
+        <h3>Add Feeling</h3>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="feelingName">Type</label>
+            <input type="text" id="feelingName" placeholder="e.g., anxiety" required />
+          </div>
+          <div class="form-group">
+            <label for="feelingTime">Time</label>
+            <input type="time" id="feelingTime" />
+          </div>
+          <div class="form-group">
+            <label for="feelingIntensity">Intensity (0-5)</label>
+            <input type="number" id="feelingIntensity" min="0" max="5" value="3" />
+          </div>
+        </div>
+        <menu>
+          <button type="button" id="cancelFeeling">Cancel</button>
+          <button type="submit" id="saveFeeling">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <!-- Stool dialog -->
+    <dialog id="stoolDialog">
+      <form method="dialog" id="stoolForm">
+        <h3>Add Stool</h3>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="stoolTime">Time</label>
+            <input type="time" id="stoolTime" />
+          </div>
+          <div class="form-group">
+            <label for="stoolBristol">Bristol</label>
+            <select id="stoolBristol">
+              <option value="1">1</option>
+              <option value="2">2</option>
+              <option value="3">3</option>
+              <option value="4" selected>4</option>
+              <option value="5">5</option>
+              <option value="6">6</option>
+              <option value="7">7</option>
+            </select>
+            <div style="font-size:12px;color:var(--muted);margin-top:4px;max-width:280px;line-height:1.3;">
+              1: hard pellets · 2: lumpy sausage · 3: cracked sausage · 4: smooth/soft sausage (ideal) · 5: soft blobs · 6: mushy pieces · 7: watery
+            </div>
+          </div>
+          <div class="form-group">
+            <label for="stoolQuantity">Quantity (1-5)</label>
+            <input type="number" id="stoolQuantity" min="1" max="5" value="1" />
+          </div>
+          <div class="form-group">
+            <label for="stoolUrgency">Urgency (1-5)</label>
+            <input type="number" id="stoolUrgency" min="1" max="5" />
+          </div>
+        </div>
+        <div class="form-row">
+          <label><input type="checkbox" id="stoolFloats" /> Floats</label>
+          <label><input type="checkbox" id="stoolFatty" /> Fatty</label>
+          <label><input type="checkbox" id="stoolSoftTail" /> Soft tail</label>
+          <div class="form-group" style="margin-left:12px;">
+            <label for="stoolSmell">Smell (1 ok – 5 putrid)</label>
+            <input type="number" id="stoolSmell" min="1" max="5" />
+          </div>
+        </div>
+        <menu>
+          <button type="button" id="cancelStool">Cancel</button>
+          <button type="submit" id="saveStool">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
+    <!-- Pill dialog -->
+    <dialog id="pillDialog">
+      <form method="dialog" id="pillForm">
+        <h3>Add Pill</h3>
+        <div class="form-row">
+          <div class="form-group">
+            <label for="pillName">Name</label>
+            <input type="text" id="pillName" required />
+          </div>
+          <div class="form-group">
+            <label for="pillDose">Dose</label>
+            <input type="text" id="pillDose" placeholder="e.g., 10mg" />
+          </div>
+          <div class="form-group">
+            <label for="pillTime">Time</label>
+            <input type="time" id="pillTime" />
+          </div>
+        </div>
+        <menu>
+          <button type="button" id="cancelPill">Cancel</button>
+          <button type="submit" id="savePill">Save</button>
+        </menu>
+      </form>
+    </dialog>
+
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'core/app.js' %}?v={{ timestamp|default:'1' }}" type="module"></script>
+<script src="{% static 'core/log.js' %}?v={{ timestamp|default:'1' }}" type="module"></script>
+{% endblock %}
+
+

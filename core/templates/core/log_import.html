@@ -1,0 +1,189 @@
+{% extends 'core/base.html' %}
+{% load static %}
+
+{% block title %}Import Log Data{% endblock %}
+{% block page_title %}Import Log Data{% endblock %}
+
+{% block top_actions %}
+<a href="/log/" class="button">Back to Log</a>
+{% endblock %}
+
+{% block content %}
+<div class="import-container">
+    <h2>Import Log Data</h2>
+    <p>Paste your exported JSON data below to import it into your log.</p>
+    <p><strong>Warning:</strong> This will add/update data in your log. Existing data with the same date/time will be updated.</p>
+
+    <div class="import-textarea-container">
+        <textarea id="importData" placeholder="Paste your exported JSON data here..."></textarea>
+    </div>
+
+    <div class="import-actions">
+        <button id="importBtn" class="btn btn-primary">Import Data</button>
+        <button id="clearBtn" class="btn btn-secondary">Clear</button>
+    </div>
+
+    <div id="status" class="status-message"></div>
+</div>
+
+<style>
+.import-container {
+    max-width: 1200px;
+    margin: 0 auto;
+    padding: 20px;
+}
+
+.import-textarea-container {
+    margin: 20px 0;
+}
+
+#importData {
+    width: 100%;
+    height: 500px;
+    font-family: 'Courier New', monospace;
+    font-size: 12px;
+    padding: 15px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    background-color: #f9f9f9;
+    resize: vertical;
+}
+
+.import-actions {
+    margin: 20px 0;
+    display: flex;
+    gap: 10px;
+}
+
+.status-message {
+    margin-top: 10px;
+    padding: 10px;
+    border-radius: 4px;
+    display: none;
+}
+
+.status-message.success {
+    background-color: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+}
+
+.status-message.error {
+    background-color: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
+}
+
+.btn {
+    padding: 10px 20px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 14px;
+}
+
+.btn-primary {
+    background-color: #007bff;
+    color: white;
+}
+
+.btn-primary:hover {
+    background-color: #0056b3;
+}
+
+.btn-secondary {
+    background-color: #6c757d;
+    color: white;
+}
+
+.btn-secondary:hover {
+    background-color: #545b62;
+}
+
+.btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const importBtn = document.getElementById('importBtn');
+    const clearBtn = document.getElementById('clearBtn');
+    const textarea = document.getElementById('importData');
+    const status = document.getElementById('status');
+
+    importBtn.addEventListener('click', async function() {
+        const data = textarea.value.trim();
+
+        if (!data) {
+            showStatus('Please paste JSON data to import.', 'error');
+            return;
+        }
+
+        // Validate JSON
+        try {
+            JSON.parse(data);
+        } catch (e) {
+            showStatus('Invalid JSON format. Please check your data.', 'error');
+            return;
+        }
+
+        importBtn.disabled = true;
+        importBtn.textContent = 'Importing...';
+        status.style.display = 'none';
+
+        try {
+            const response = await fetch('/api/import/full-log', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCsrfToken()
+                },
+                body: data
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.detail || `HTTP ${response.status}: ${response.statusText}`);
+            }
+
+            const result = await response.json();
+            showStatus(`Import successful! ${result.detail || 'Data imported successfully.'}`, 'success');
+
+        } catch (error) {
+            showStatus(`Import failed: ${error.message}`, 'error');
+        } finally {
+            importBtn.disabled = false;
+            importBtn.textContent = 'Import Data';
+        }
+    });
+
+    clearBtn.addEventListener('click', function() {
+        textarea.value = '';
+        status.style.display = 'none';
+    });
+
+    function showStatus(message, type) {
+        status.textContent = message;
+        status.className = `status-message ${type}`;
+        status.style.display = 'block';
+
+        // Hide after 5 seconds for import messages
+        setTimeout(() => {
+            status.style.display = 'none';
+        }, 5000);
+    }
+
+    function getCsrfToken() {
+        const name = 'csrftoken=';
+        const parts = document.cookie ? document.cookie.split(';') : [];
+        for (let c of parts) {
+            c = c.trim();
+            if (c.startsWith(name)) return decodeURIComponent(c.slice(name.length));
+        }
+        return '';
+    }
+});
+</script>
+{% endblock %}

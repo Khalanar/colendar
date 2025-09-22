@@ -85,6 +85,7 @@ let dnd = { draggingId: null, indicatorRow: null, indicatorThumb: null };
 
 const calendarEl = document.getElementById('calendar');
 const panelEl = document.querySelector('.calendar-panel');
+let userHasInteracted = false; // set true after first real user scroll/gesture
 const currentYearEl = document.getElementById('currentYear');
 const prevYearBtn = document.getElementById('prevYear');
 const nextYearBtn = document.getElementById('nextYear');
@@ -92,6 +93,9 @@ const layoutEl = document.querySelector('.layout');
 const toggleSidebarBtn = document.getElementById('toggleSidebar');
 const eventsListEl = document.getElementById('eventsList');
 const itemsListEl = document.getElementById('itemsList');
+
+// Check if we're on a page with full calendar functionality (will be set in boot function)
+let isFullCalendarPage = false;
 const itemsCountEl = document.getElementById('itemsCount');
 const itemsPanelEl = document.querySelector('.items-panel');
 const itemsChevron = document.getElementById('itemsChevron');
@@ -271,9 +275,13 @@ let minRenderedYear = null;
 let maxRenderedYear = null;
 let topObserver = null;
 let yearObserver = null;
+let monthObserver = null;
 let lastScrollTop = 0;
 let isScrollingDown = true;
 let suppressYearObserver = false;
+let lastObserverTrigger = 0;
+let programmaticScrollInProgress = false; // true while we set scrollTop ourselves
+let edgeLoadingEnabled = false; // becomes true only after real user interaction
 panelEl.addEventListener('scroll', () => {
   const st = panelEl.scrollTop;
   isScrollingDown = st > lastScrollTop;
@@ -281,6 +289,11 @@ panelEl.addEventListener('scroll', () => {
 });
 
 function renderCalendar() {
+  if (!calendarEl) {
+    console.error('Calendar element not found');
+    return;
+  }
+
   if (currentYearEl) currentYearEl.textContent = state.year;
   yearsWrapper = document.createElement('div');
   yearsWrapper.className = 'years-wrapper';
@@ -290,13 +303,105 @@ function renderCalendar() {
   renderedYears.clear();
   minRenderedYear = maxRenderedYear = null;
 
-  // Render initial years in order: previous, current, next
+  // Render current year + previous + next initially
   ensureYearRendered(state.year - 1);
   ensureYearRendered(state.year);
   ensureYearRendered(state.year + 1);
 
   installObservers();
-  scrollToYear(state.year, false);
+
+  // Load current year and adjacent years manually (no observers) - FULL YEARS
+  const currentYear = new Date().getFullYear();
+  console.log('renderCalendar: Loading FULL years:', currentYear - 1, currentYear, currentYear + 1);
+
+  // Render the 3 years - buildYearSection will now render ALL 12 months for each
+  ensureYearRendered(currentYear - 1, true);  // Previous year (2024) - ALL 12 months
+  ensureYearRendered(currentYear, false);     // Current year (2025) - ALL 12 months
+  ensureYearRendered(currentYear + 1, false); // Next year (2026) - ALL 12 months
+
+  console.log('renderCalendar: Initial years loaded. minRenderedYear:', minRenderedYear, 'maxRenderedYear:', maxRenderedYear);
+
+  // Position current month at the top of the viewport
+  requestAnimationFrame(() => {
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth();
+
+    console.log('renderCalendar: Positioning to current month', currentYear, currentMonth);
+
+    // Find the current month element in the current year section
+    const currentYearSection = document.getElementById(`year-${currentYear}`);
+    if (currentYearSection) {
+      const currentMonthEl = currentYearSection.querySelector(`.month[data-month="${currentMonth}"]`);
+      if (currentMonthEl) {
+        console.log('renderCalendar: Found current month element, scrolling to it');
+        panelEl.scrollTop = currentMonthEl.offsetTop;
+        return;
+      }
+    }
+
+    console.log('renderCalendar: Current month element not found, falling back to year positioning');
+    // Fallback: scroll to current year section
+    if (currentYearSection) {
+      panelEl.scrollTop = currentYearSection.offsetTop;
+    }
+  });
+
+  // Custom scroll handler to load new years (with delay to not interfere with initial positioning)
+  let lastScrollTime = 0;
+  let initialPositioningComplete = false;
+
+  // Mark initial positioning as complete after a delay
+  setTimeout(() => {
+    initialPositioningComplete = true;
+    console.log('Scroll handler: Initial positioning complete, scroll loading enabled');
+  }, 1000);
+
+  panelEl.addEventListener('scroll', () => {
+    // Don't load new years during initial positioning
+    if (!initialPositioningComplete) return;
+
+    const now = Date.now();
+    if (now - lastScrollTime < 100) return; // Throttle to 10fps
+    lastScrollTime = now;
+
+    const scrollTop = panelEl.scrollTop;
+    const scrollHeight = panelEl.scrollHeight;
+    const clientHeight = panelEl.clientHeight;
+
+    // Check if we're near the bottom (load next year)
+    if (scrollTop + clientHeight > scrollHeight - 500) {
+      const nextYear = maxRenderedYear + 1;
+      // Limit to reasonable range (current year + 10 years)
+      if (nextYear <= new Date().getFullYear() + 10) {
+        console.log('Scroll: Near bottom, loading next year:', nextYear);
+        ensureYearRendered(nextYear, false);
+      }
+    }
+
+    // Check if we're near the top (load previous year)
+    if (scrollTop < 500) {
+      const prevYear = minRenderedYear - 1;
+      // Limit to reasonable range (current year - 10 years)
+      if (prevYear >= new Date().getFullYear() - 10) {
+        console.log('Scroll: Near top, loading previous year:', prevYear);
+        ensureYearRendered(prevYear, true);
+      }
+    }
+  });
+
+  // Enable edge-loading only after actual user interaction
+  panelEl.addEventListener('wheel', () => { edgeLoadingEnabled = true; }, { passive: true });
+  panelEl.addEventListener('touchstart', () => { edgeLoadingEnabled = true; }, { passive: true });
+  panelEl.addEventListener('keydown', (e) => {
+    if (['ArrowUp','ArrowDown','PageUp','PageDown','Home','End',' '].includes(e.key)) edgeLoadingEnabled = true;
+  });
+
+  // Mark that the user interacted once they scroll themselves
+  panelEl.addEventListener('scroll', () => {
+    if (!programmaticScrollInProgress) edgeLoadingEnabled = true;
+  });
+
   paintCalendarSelections();
 }
 
@@ -315,25 +420,60 @@ function renderYearPills(centerYear) {
 function installObservers() {
   if (topObserver) topObserver.disconnect();
   if (yearObserver) yearObserver.disconnect();
+  if (monthObserver) monthObserver.disconnect();
   suppressYearObserver = false;
 
-  // Only prepend when scrolling up at top; only append when scrolling down at bottom
+  console.log('installObservers: DISABLING OBSERVERS TO PREVENT AUTO-SCROLL');
+
+  // DISABLE OBSERVERS TO PREVENT AUTO-SCROLL
+  return;
+
+  // Observer for year sections (load more years)
   topObserver = new IntersectionObserver((entries) => {
     for (const entry of entries) {
       if (!entry.isIntersecting) continue;
+      // Allow intersection-driven loading always so scrolling works
       const y = Number(entry.target.dataset.year);
-      if (y === minRenderedYear && !isScrollingDown) {
+
+      // Load more years when we're at the edges, but never adjust scroll here
+      if (y === minRenderedYear) {
         ensureYearRendered(minRenderedYear - 1, true);
       }
-      if (y === maxRenderedYear && isScrollingDown) {
+      if (y === maxRenderedYear) {
         ensureYearRendered(maxRenderedYear + 1, false);
       }
     }
   }, { root: panelEl, rootMargin: '200px 0px', threshold: 0.01 });
 
+  // Observer for individual months (load more months within a year)
+  monthObserver = new IntersectionObserver((entries) => {
+    for (const entry of entries) {
+      if (!entry.isIntersecting) continue;
+      // Always allow month expansion when needed
+      const monthEl = entry.target;
+      const yearSection = monthEl.closest('.year-section');
+      if (!yearSection) continue;
+
+      const year = parseInt(yearSection.dataset.year);
+      const month = parseInt(monthEl.dataset.month);
+
+      // Load more months if we're near the edges
+      const renderedMonths = yearSection.renderedMonths;
+      const minRendered = Math.min(...renderedMonths);
+      const maxRendered = Math.max(...renderedMonths);
+
+      if (month === minRendered && month > 0) {
+        renderMoreMonths(yearSection, 'before');
+      }
+      if (month === maxRendered && month < 11) {
+        renderMoreMonths(yearSection, 'after');
+      }
+    }
+  }, { root: panelEl, rootMargin: '100px 0px', threshold: 0.1 });
+
   // Update sticky year label based on section nearest to top
   yearObserver = new IntersectionObserver((entries) => {
-    if (suppressYearObserver) return;
+    if (suppressYearObserver) return; // during initial settle we ignore to avoid jumping labels/scroll
     let best = null;
     for (const e of entries) {
       if (!e.isIntersecting) continue;
@@ -444,7 +584,27 @@ if (closeDayPanelBtn) closeDayPanelBtn.addEventListener('click', () => { state.d
 if (todayBtn) todayBtn.addEventListener('click', () => {
   const now = new Date();
   const todayStr = toDateStr(now.getFullYear(), now.getMonth(), now.getDate());
-  scrollToDate(todayStr);
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+
+  console.log('todayBtn: Positioning to current month', currentYear, currentMonth);
+
+  // Find the current month element in the current year section
+  const currentYearSection = document.getElementById(`year-${currentYear}`);
+  if (currentYearSection) {
+    const currentMonthEl = currentYearSection.querySelector(`.month[data-month="${currentMonth}"]`);
+    if (currentMonthEl) {
+      console.log('todayBtn: Found current month element, scrolling to it');
+      panelEl.scrollTop = currentMonthEl.offsetTop;
+      return;
+    }
+  }
+
+  console.log('todayBtn: Current month element not found, falling back to year positioning');
+  // Fallback: scroll to current year section
+  if (currentYearSection) {
+    panelEl.scrollTop = currentYearSection.offsetTop;
+  }
 
   // Select today's cell
   clearMultiSelection();
@@ -472,11 +632,27 @@ if (addEventLink) {
 
 function ensureYearRendered(year, _unusedPrepend = false) {
   if (renderedYears.has(year)) return;
+
+  // Emergency guard: prevent infinite rendering
+  if (renderedYears.size > 20) {
+    console.warn('Emergency stop: too many years rendered, preventing infinite loop');
+    return;
+  }
   const section = buildYearSection(year);
   if (!yearsWrapper.firstChild) {
     yearsWrapper.appendChild(section);
   } else if (minRenderedYear !== null && year < minRenderedYear) {
+    // Preserve scroll position when prepending above the current viewport
+    const prevFirst = yearsWrapper.firstElementChild;
+    let beforeTop = 0;
+    if (prevFirst) beforeTop = prevFirst.getBoundingClientRect().top;
     yearsWrapper.insertBefore(section, yearsWrapper.firstChild);
+    // After inserting, compute how much the previous first moved and compensate scroll
+    if (prevFirst) {
+      const afterTop = prevFirst.getBoundingClientRect().top;
+      const delta = afterTop - beforeTop;
+      panelEl.scrollTop += delta;
+    }
   } else if (maxRenderedYear !== null && year > maxRenderedYear) {
     yearsWrapper.appendChild(section);
   } else {
@@ -500,6 +676,7 @@ function ensureYearRendered(year, _unusedPrepend = false) {
     topObserver.observe(section);
     yearObserver.observe(section);
   }
+
 }
 
 function buildYearSection(year) {
@@ -519,9 +696,19 @@ function buildYearSection(year) {
   const weekdayLabels = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
   const now = new Date();
   const todayStr = toDateStr(now.getFullYear(), now.getMonth(), now.getDate());
-  for (let m = 0; m < 12; m++) {
+
+  // Render ALL months for ALL years (2024, 2025, 2026)
+  const currentYear = now.getFullYear();
+
+  let startMonth, endMonth;
+  // ALWAYS render ALL 12 months for all years
+  startMonth = 0;
+  endMonth = 11;
+
+  for (let m = startMonth; m <= endMonth; m++) {
     const monthEl = document.createElement('div');
     monthEl.className = 'month';
+    monthEl.dataset.month = m;
     const h = document.createElement('h3');
     h.innerHTML = `<span>${monthName(m)}</span>`;
     monthEl.appendChild(h);
@@ -551,10 +738,129 @@ function buildYearSection(year) {
   }
 
   yearSection.appendChild(container);
+
+  // Add month observers to initially rendered months
+  if (monthObserver) {
+    const monthElements = container.querySelectorAll('.month');
+    monthElements.forEach(monthEl => {
+      monthObserver.observe(monthEl);
+    });
+  }
+
+  // Store the container reference for lazy loading more months
+  yearSection.monthsContainer = container;
+  yearSection.renderedMonths = new Set();
+  for (let m = startMonth; m <= endMonth; m++) {
+    yearSection.renderedMonths.add(m);
+  }
+
   return yearSection;
 }
 
+function renderMoreMonths(yearSection, direction = 'both') {
+  const now = new Date();
+  const currentYear = now.getFullYear();
+  const currentMonth = now.getMonth();
+  const year = parseInt(yearSection.dataset.year);
+
+  let monthsToRender = [];
+
+  if (direction === 'both' || direction === 'before') {
+    // Render months before the current range
+    const minRendered = Math.min(...yearSection.renderedMonths);
+    if (minRendered > 0) {
+      for (let m = Math.max(0, minRendered - 1); m < minRendered; m++) {
+        monthsToRender.push({ month: m, position: 'before' });
+      }
+    }
+  }
+
+  if (direction === 'both' || direction === 'after') {
+    // Render months after the current range
+    const maxRendered = Math.max(...yearSection.renderedMonths);
+    if (maxRendered < 11) {
+      for (let m = maxRendered + 1; m <= Math.min(11, maxRendered + 1); m++) {
+        monthsToRender.push({ month: m, position: 'after' });
+      }
+    }
+  }
+
+  // Render the months
+  monthsToRender.forEach(({ month, position }) => {
+    if (yearSection.renderedMonths.has(month)) return;
+
+    const monthEl = createMonthElement(year, month);
+    const container = yearSection.monthsContainer;
+
+    if (position === 'before') {
+      container.insertBefore(monthEl, container.firstChild);
+    } else {
+      container.appendChild(monthEl);
+    }
+
+    // Add to month observer
+    if (monthObserver) {
+      monthObserver.observe(monthEl);
+    }
+
+    yearSection.renderedMonths.add(month);
+  });
+}
+
+function createMonthElement(year, month) {
+  const monthEl = document.createElement('div');
+  monthEl.className = 'month';
+  monthEl.dataset.month = month;
+  const h = document.createElement('h3');
+  h.innerHTML = `<span>${monthName(month)}</span>`;
+  monthEl.appendChild(h);
+
+  const weekdayLabels = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+  const weekdaysEl = document.createElement('div');
+  weekdaysEl.className = 'weekdays';
+  weekdayLabels.forEach(w => { const s = document.createElement('span'); s.textContent = w; weekdaysEl.appendChild(s); });
+  monthEl.appendChild(weekdaysEl);
+
+  const daysEl = document.createElement('div');
+  daysEl.className = 'days-grid';
+  const daysCount = daysInMonth(year, month);
+  const firstWeekday = weekdayIndex(year, month, 1);
+  const now = new Date();
+  const todayStr = toDateStr(now.getFullYear(), now.getMonth(), now.getDate());
+
+  for (let i = 0; i < firstWeekday; i++) {
+    const blank = document.createElement('div');
+    blank.className = 'cell';
+    blank.style.visibility = 'hidden';
+    daysEl.appendChild(blank);
+  }
+
+  for (let d = 1; d <= daysCount; d++) {
+    const cell = document.createElement('div');
+    cell.className = 'cell';
+    const dateStr = toDateStr(year, month, d);
+    cell.dataset.date = dateStr;
+    if (dateStr === todayStr) { cell.classList.add('today'); }
+    const dateBadge = document.createElement('div');
+    dateBadge.className = 'date';
+    dateBadge.textContent = d;
+    cell.appendChild(dateBadge);
+    const splits = document.createElement('div');
+    splits.className = 'splits';
+    cell.appendChild(splits);
+    cell.addEventListener('click', (e) => onCellClick(cell, dateStr, e));
+    cell.addEventListener('mouseenter', (e) => { onCellHoverIn(e, dateStr); });
+    cell.addEventListener('mouseleave', (e) => onCellHoverOut(e));
+    cell.addEventListener('contextmenu', (e) => onCellRightClick(cell, dateStr, e));
+    daysEl.appendChild(cell);
+  }
+
+  monthEl.appendChild(daysEl);
+  return monthEl;
+}
+
 function scrollToYear(year, smooth = true) {
+  console.log('scrollToYear called with year:', year, 'smooth:', smooth);
   ensureYearRendered(year);
   const sec = document.getElementById(`year-${year}`);
   if (!sec) return;
@@ -565,31 +871,31 @@ function scrollToYear(year, smooth = true) {
   requestAnimationFrame(() => { requestAnimationFrame(() => { suppressYearObserver = false; }); });
 }
 
-function scrollToDate(dateStr) {
+function scrollToDate(dateStr, smooth = true) {
+  console.log('scrollToDate called with:', dateStr);
   const [y, m, d] = dateStr.split('-').map(n => parseInt(n, 10));
   ensureYearRendered(y);
   const sec = document.getElementById(`year-${y}`);
-  if (!sec) return;
+  if (!sec) {
+    console.log('scrollToDate: Could not find year section for', y);
+    return;
+  }
+
   // Find the cell for the date
   const cell = calendarEl.querySelector(`.cell[data-date="${dateStr}"]`);
   if (cell) {
-    // Align the containing month to the top of the scrollable panel, respecting grid gap
-    const panelRect = panelEl.getBoundingClientRect();
-    const monthEl = cell.closest('.month') || cell;
-    const targetRect = monthEl.getBoundingClientRect();
-    const gridEl = monthEl.parentElement;
-    let gapY = 0;
-    if (gridEl) {
-      const cs = getComputedStyle(gridEl);
-      const rowGap = parseFloat(cs.rowGap || '0') || 0;
-      const gap = parseFloat(cs.gap || '0') || 0;
-      gapY = rowGap || gap || 0;
+    const monthEl = cell.closest('.month');
+    if (monthEl) {
+      console.log('scrollToDate: Found month element, scrolling to offsetTop:', monthEl.offsetTop);
+      // Position the month at the very top of the viewport
+      panelEl.scrollTop = monthEl.offsetTop;
+    } else {
+      console.log('scrollToDate: Could not find month element for cell');
     }
-    const delta = (targetRect.top - panelRect.top) - gapY;
-    panelEl.scrollBy({ top: delta, behavior: 'smooth' });
   } else {
+    console.log('scrollToDate: Could not find cell for date, falling back to year scroll');
     // As a fallback, scroll the year header into view
-    sec.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    sec.scrollIntoView({ behavior: smooth ? 'smooth' : 'auto', block: 'start' });
   }
 }
 
@@ -708,6 +1014,59 @@ function paintCalendarSelections() {
     } else {
       cell.classList.remove('colored');
       cell.classList.remove('date-light','date-dark');
+    }
+  });
+}
+
+// Mark calendar cells with dots for meals, feelings, stools, pills
+function markCellsWithDatesAndFind() {
+  if (!window.calendarSummary) return;
+
+  // Find all date cells in the calendar
+  const dateCells = document.querySelectorAll('.cell[data-date]');
+
+  dateCells.forEach(cell => {
+    const dateStr = cell.dataset.date;
+    if (!dateStr) return;
+
+    // Clear existing dots
+    cell.querySelectorAll('.calendar-dot').forEach(dot => dot.remove());
+
+    // Get summary data for this date
+    const summary = window.calendarSummary[dateStr];
+    if (!summary) return;
+
+    // Create dots container if it doesn't exist
+    let dotsContainer = cell.querySelector('.calendar-dots');
+    if (!dotsContainer) {
+      dotsContainer = document.createElement('div');
+      dotsContainer.className = 'calendar-dots';
+      cell.appendChild(dotsContainer);
+    }
+
+    // Add dots for each data type
+    if (summary.meals) {
+      const dot = document.createElement('div');
+      dot.className = 'calendar-dot meals-dot';
+      dotsContainer.appendChild(dot);
+    }
+
+    if (summary.feelings) {
+      const dot = document.createElement('div');
+      dot.className = 'calendar-dot feelings-dot';
+      dotsContainer.appendChild(dot);
+    }
+
+    if (summary.stools) {
+      const dot = document.createElement('div');
+      dot.className = 'calendar-dot stools-dot';
+      dotsContainer.appendChild(dot);
+    }
+
+    if (summary.pills) {
+      const dot = document.createElement('div');
+      dot.className = 'calendar-dot pills-dot';
+      dotsContainer.appendChild(dot);
     }
   });
 }
@@ -1414,6 +1773,15 @@ function onCellClick(cell, dateStr, event) {
   const isShiftClick = event && event.shiftKey;
   const isCommandClick = event && (event.metaKey || event.ctrlKey);
 
+  // Check if we're on mobile
+  const isMobile = window.innerWidth <= 768;
+
+  if (isMobile && !isShiftClick && !isCommandClick) {
+    // Mobile: show full-screen day view
+    showMobileDayView(dateStr);
+    return;
+  }
+
   if (isShiftClick && state.multiSelectStart) {
     // Multi-selection: select range from start to current cell
     state.multiSelectEnd = dateStr;
@@ -2115,16 +2483,43 @@ function setupSidebarCollapse() {
 }
 
 async function boot() {
+  console.log('Boot function called');
+
+  // Always render calendar if we have the basic elements
+  if (calendarEl && panelEl) {
+    console.log('Calling renderCalendar()');
+    renderCalendar();
+  } else {
+    console.error('Missing required elements for calendar');
+    return;
+  }
+
+  // Check if we have the elements for full calendar functionality
+  isFullCalendarPage = calendarEl && panelEl && layoutEl && eventsListEl && itemsListEl;
+
+  if (!isFullCalendarPage) {
+    // Minimal initialization for log pages - calendar is already rendered above
+    console.log('Running minimal initialization for log page');
+    return;
+  }
+
   setupItemsCollapse();
   setupSidebarCollapse();
   await refreshEvents();
-  renderCalendar();
   setupEventsCollapse();
   const now = new Date();
   const todayStr = toDateStr(now.getFullYear(), now.getMonth(), now.getDate());
 
-  // Scroll to today on initial load
-  scrollToDate(todayStr);
+  console.log('boot: ENABLING BASIC FUNCTIONALITY');
+
+  // Enable basic functionality but skip item loading that might cause auto-scroll
+  highlightViewingEvent();
+  paintCalendarSelections();
+  renderSelectedEventThumbs();
+  renderItemsPanel();
+
+  // Scroll to current year on initial load (already done in renderCalendar)
+  // No need for additional scrolling since renderCalendar already calls scrollToYear(state.year, false)
 
   // Load items for highlighted events (including preselected ones)
   for (const id of state.highlightEventIds) {
@@ -2141,7 +2536,12 @@ async function boot() {
   await loadItemsForDate(todayStr);
   renderDayItemsPanel();
 }
-boot();
+// Wait for DOM to be ready before initializing
+if (document.readyState === 'loading') {
+  document.addEventListener('DOMContentLoaded', boot);
+} else {
+  boot();
+}
 
 function getRandomColor() {
   // Generate a pleasing pastel-ish color in hex
@@ -2219,3 +2619,178 @@ function closeQRModal() {
 // Make functions globally available
 window.showQRCode = showQRCode;
 window.closeQRModal = closeQRModal;
+
+// Mobile day view functionality
+let currentMobileDate = null;
+
+function showMobileDayView(dateStr) {
+  currentMobileDate = dateStr;
+
+  // Create mobile day overlay
+  const overlay = document.createElement('div');
+  overlay.className = 'mobile-day-overlay';
+  overlay.id = 'mobileDayOverlay';
+
+  // Create header with navigation and close button
+  const header = document.createElement('div');
+  header.className = 'mobile-day-header';
+
+  const prevDate = getPreviousDate(dateStr);
+  const nextDate = getNextDate(dateStr);
+
+  header.innerHTML = `
+    <div class="mobile-nav-arrows">
+      <button class="mobile-nav-arrow" onclick="navigateMobileDay('${prevDate}')">← ${formatDateShort(prevDate)}</button>
+      <button class="mobile-nav-arrow" onclick="navigateMobileDay('${nextDate}')">${formatDateShort(nextDate)} →</button>
+    </div>
+    <h2>${formatDate(dateStr)}</h2>
+    <button class="mobile-close-btn" onclick="closeMobileDayView()">✕</button>
+  `;
+
+  // Create content area
+  const content = document.createElement('div');
+  content.className = 'mobile-day-content';
+  content.id = 'mobileDayContent';
+
+  overlay.appendChild(header);
+  overlay.appendChild(content);
+  document.body.appendChild(overlay);
+
+  // Load and display day content
+  loadMobileDayContent(dateStr);
+}
+
+function closeMobileDayView() {
+  const overlay = document.getElementById('mobileDayOverlay');
+  if (overlay) {
+    overlay.remove();
+  }
+  currentMobileDate = null;
+}
+
+function navigateMobileDay(dateStr) {
+  if (currentMobileDate) {
+    currentMobileDate = dateStr;
+    loadMobileDayContent(dateStr);
+
+    // Update header navigation
+    const header = document.querySelector('.mobile-day-header');
+    if (header) {
+      const prevDate = getPreviousDate(dateStr);
+      const nextDate = getNextDate(dateStr);
+
+      header.innerHTML = `
+        <div class="mobile-nav-arrows">
+          <button class="mobile-nav-arrow" onclick="navigateMobileDay('${prevDate}')">← ${formatDateShort(prevDate)}</button>
+          <button class="mobile-nav-arrow" onclick="navigateMobileDay('${nextDate}')">${formatDateShort(nextDate)} →</button>
+        </div>
+        <h2>${formatDate(dateStr)}</h2>
+        <button class="mobile-close-btn" onclick="closeMobileDayView()">✕</button>
+      `;
+    }
+  }
+}
+
+async function loadMobileDayContent(dateStr) {
+  const content = document.getElementById('mobileDayContent');
+  if (!content) return;
+
+  // Load items for this date
+  await loadItemsForDate(dateStr);
+  const items = getCachedItemsForDate(dateStr);
+
+  // Create day content similar to the sidebar day panel
+  content.innerHTML = '';
+
+  if (items.length === 0) {
+    const empty = document.createElement('div');
+    empty.className = 'empty-day';
+    empty.textContent = 'Nothing to see here!';
+    content.appendChild(empty);
+  } else {
+    // Sort items by start time first, then by event_id, then by id
+    items.sort((a,b) => {
+      if (a.time && b.time) {
+        return a.time.localeCompare(b.time);
+      }
+      // Items without time go to the end
+      if (a.time && !b.time) return -1;
+      if (!a.time && b.time) return 1;
+      // If both have no time or same time, sort by event_id then id
+      return a.event_id - b.event_id || a.id - b.id;
+    });
+
+    for (const it of items) {
+      const ev = state.events.find(e => e.id === it.event_id);
+      const row = document.createElement('div');
+      row.className = 'item';
+      row.innerHTML = `
+        <div class="row">
+          <div class="meta">
+            <span class="event-color-indicator" style="background:${ev?.color ?? '#999'}"></span>
+            ${escapeHtml(ev?.title ?? 'Event')} • ${formatDate(dateStr)}
+          </div>
+          <div class="actions">
+            <button data-action="edit">Edit</button>
+            <button data-action="delete">Delete</button>
+          </div>
+        </div>
+        <div class="title">
+          <span>${escapeHtml(it.title)}</span>
+          ${it.time ? `<span class="item-time">${escapeHtml(it.time)}</span>` : ''}
+        </div>
+        ${it.notes ? `<div class=\"meta\">${marked.parse(it.notes)}</div>` : ''}
+      `;
+
+      const editBtn = row.querySelector('[data-action="edit"]');
+      const delBtn = row.querySelector('[data-action="delete"]');
+      if (editBtn) editBtn.addEventListener('click', () => openItemDialog(it, dateStr));
+      if (delBtn) delBtn.addEventListener('click', async () => {
+        await api.del(`/api/items/${it.id}`);
+        await loadItemsForDate(dateStr);
+        paintCalendarSelections();
+        renderItemsPanel();
+        loadMobileDayContent(dateStr); // Refresh mobile view
+      });
+
+      content.appendChild(row);
+    }
+  }
+
+  // Add "Add Item" link at the bottom
+  const addItemContainer = document.createElement('div');
+  addItemContainer.className = 'add-item-link-container';
+  const addItemLink = document.createElement('a');
+  addItemLink.className = 'add-item-link';
+  addItemLink.innerHTML = '＋ Add Item';
+  addItemLink.href = '#';
+  addItemLink.addEventListener('click', (e) => {
+    e.preventDefault();
+    openItemDialog(null, dateStr);
+  });
+  addItemContainer.appendChild(addItemLink);
+  content.appendChild(addItemContainer);
+}
+
+function getPreviousDate(dateStr) {
+  const date = new Date(dateStr);
+  date.setDate(date.getDate() - 1);
+  return date.toISOString().split('T')[0];
+}
+
+function getNextDate(dateStr) {
+  const date = new Date(dateStr);
+  date.setDate(date.getDate() + 1);
+  return date.toISOString().split('T')[0];
+}
+
+function formatDateShort(dateStr) {
+  const [y, m, d] = dateStr.split('-').map(n => parseInt(n, 10));
+  const months = ['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  return `${months[m - 1]} ${d}`;
+}
+
+// Export functions to window for use by other scripts (like log.js)
+window.scrollToYear = scrollToYear;
+window.scrollToDate = scrollToDate;
+window.markCellsWithDatesAndFind = markCellsWithDatesAndFind;

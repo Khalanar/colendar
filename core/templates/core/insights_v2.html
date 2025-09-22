@@ -1,0 +1,63 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Insights v2</title>
+    <link rel="stylesheet" href="{% static 'core/styles.css' %}" />
+  </head>
+  <body>
+    <div class="layout" style="grid-template-columns: 1fr;">
+      <section class="calendar-panel" style="padding:16px;">
+        <div class="log-panel">
+          <div class="panel-header"><h2>Insights v2</h2></div>
+          <div class="panel-contents">
+            <div class="form-row" style="gap:12px;align-items:center;">
+              <div class="form-group"><label>From</label><input type="date" id="fromDate" /></div>
+              <div class="form-group"><label>To</label><input type="date" id="toDate" /></div>
+              <div class="form-group"><label>Min n</label><input type="number" id="minN" min="1" value="3" style="width:90px;" /></div>
+              <button id="runBtn">Run</button>
+            </div>
+            <div id="out"></div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script type="module">
+      function yyyymmdd(d){const y=d.getFullYear();const m=String(d.getMonth()+1).padStart(2,'0');const day=String(d.getDate()).padStart(2,'0');return `${y}-${m}-${day}`;}
+      function setDefaultDates(){const f=document.getElementById('fromDate');const t=document.getElementById('toDate');if(!f.value&&!t.value){const today=new Date();const yest=new Date(today.getTime()-24*3600*1000);f.value=yyyymmdd(yest);t.value=yyyymmdd(today);}}
+      async function run(){
+        const f=document.getElementById('fromDate').value;const t=document.getElementById('toDate').value;const minN=Number(document.getElementById('minN').value||'1');
+        const q=new URLSearchParams(); if(f) q.set('from',f); if(t) q.set('to',t);
+        const r=await fetch('/api/insights/v2?'+q.toString());
+        const data=await r.json();
+        const el=document.getElementById('out'); el.innerHTML='';
+        function sec(title, html){const d=document.createElement('div'); d.className='log-panel'; d.innerHTML=`<div class="panel-header"><h2>${title}</h2></div><div class="panel-contents">${html}</div>`; el.appendChild(d);}
+        // Food -> Poop, same day
+        const sRows=(data.food_poops_same_day||[]).filter(it => (it.n_with||0)>=minN && (it.n_without||0)>=minN && Number(it.delta_mean_g||0)>0)
+          .map(it=>`<tr><td>${it.label}</td><td>${Number(it.delta_mean_g||0).toFixed(2)}</td><td>${Number(it.with_mean_g||0).toFixed(2)} vs ${Number(it.without_mean_g||0).toFixed(2)}</td><td>${it.n_with}/${it.n_without}</td></tr>`).join('');
+        if(sRows){sec('Food → Poop goodness (same day)', `<table class="table"><thead><tr><th>Food</th><th>Δ mean g</th><th>with vs without</th><th>n(with/without)</th></tr></thead><tbody>${sRows}</tbody></table>`);}
+        // Food -> Poop, next day
+        const nRows=(data.food_poops_next_day||[]).filter(it => (it.n_with||0)>=minN && (it.n_without||0)>=minN && Number(it.delta_mean_g||0)>0)
+          .map(it=>`<tr><td>${it.label}</td><td>${Number(it.delta_mean_g||0).toFixed(2)}</td><td>${Number(it.with_mean_g||0).toFixed(2)} vs ${Number(it.without_mean_g||0).toFixed(2)}</td><td>${it.n_with}/${it.n_without}</td></tr>`).join('');
+        if(nRows){sec('Food → Poop goodness (next day)', `<table class="table"><thead><tr><th>Food</th><th>Δ mean g</th><th>with vs without</th><th>n(with/without)</th></tr></thead><tbody>${nRows}</tbody></table>`);}
+        // Food → Poop counts 0–24h
+        const cRows=(data.food_poops_counts_0_24h||[]).map(it=>`<tr><td>${it.label}</td><td>${it.bad}</td><td>${it.good}</td><td>${it.meals_with_stools}</td></tr>`).join('');
+        if(cRows){sec('Food → Poop counts (0–24h after meal)', `<table class="table"><thead><tr><th>Food</th><th>bad stools</th><th>good stools</th><th>meals with stools</th></tr></thead><tbody>${cRows}</tbody></table>`);}
+
+        // Calories correlations
+        function corrBlock(obj, label){ if(!obj) return ''; return `<div class="item">${label}: r=${Number(obj.r||0).toFixed(2)}, slope=${Number(obj.slope||0).toFixed(4)} (n=${obj.n})</div>`; }
+        const corrHtml=(corrBlock(data.calories_vs_bristol,'Calories ↔ Bristol')+corrBlock(data.calories_vs_goodness,'Calories ↔ Goodness')) || '<div class="empty-day">Not enough data</div>';
+        sec('Calories → Poop', corrHtml);
+        // Legend
+        sec('Legend', `<div class="legend">Goodness g = 1 - min(|Bristol-4|,3)/3. Δ mean g: higher means worse. Correlation r in [-1,1].</div>`);
+      }
+      document.getElementById('runBtn').addEventListener('click', run);
+      setDefaultDates();
+      run();
+    </script>
+  </body>
+  </html>
+
+

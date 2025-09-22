@@ -1,0 +1,243 @@
+{% extends 'core/base.html' %}
+{% load static %}
+
+{% block title %}Track Meal{% endblock %}
+{% block page_title %}Track Meal{% endblock %}
+
+{% block top_actions %}
+<a href="/log/" class="button">Back to Log</a>
+{% endblock %}
+
+{% block content %}
+<div class="meal-track-container">
+    <form id="mealForm" class="meal-form">
+        <div class="form-group">
+            <label for="mealTime">Time</label>
+            <input type="time" id="mealTime" />
+        </div>
+
+        <div class="form-group">
+            <label for="mealText">What did you eat?</label>
+            <textarea id="mealText" rows="4" placeholder="e.g., 2 eggs, oatmeal with milk"></textarea>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Track Meal</button>
+            <button type="button" id="clearBtn" class="btn btn-secondary">Clear</button>
+        </div>
+    </form>
+
+    <div id="status" class="status-message"></div>
+</div>
+
+<style>
+.meal-track-container {
+    max-width: 600px;
+    margin: 0 auto;
+    padding: 20px;
+}
+
+.meal-form {
+    background: white;
+    padding: 30px;
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+}
+
+.form-group {
+    margin-bottom: 20px;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 600;
+    color: #333;
+}
+
+.form-group input,
+.form-group textarea {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 16px;
+    box-sizing: border-box;
+}
+
+.form-group textarea {
+    resize: vertical;
+    min-height: 100px;
+}
+
+.form-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 30px;
+}
+
+.btn {
+    padding: 12px 24px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 16px;
+    font-weight: 600;
+    flex: 1;
+}
+
+.btn-primary {
+    background-color: #007bff;
+    color: white;
+}
+
+.btn-primary:hover {
+    background-color: #0056b3;
+}
+
+.btn-secondary {
+    background-color: #6c757d;
+    color: white;
+}
+
+.btn-secondary:hover {
+    background-color: #545b62;
+}
+
+.btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.status-message {
+    margin-top: 20px;
+    padding: 15px;
+    border-radius: 4px;
+    display: none;
+}
+
+.status-message.success {
+    background-color: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+}
+
+.status-message.error {
+    background-color: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
+}
+
+/* Mobile optimizations */
+@media (max-width: 768px) {
+    .meal-track-container {
+        padding: 10px;
+    }
+
+    .meal-form {
+        padding: 20px;
+    }
+
+    .form-actions {
+        flex-direction: column;
+    }
+
+    .btn {
+        width: 100%;
+    }
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const form = document.getElementById('mealForm');
+    const clearBtn = document.getElementById('clearBtn');
+    const status = document.getElementById('status');
+    const mealTimeInput = document.getElementById('mealTime');
+    const mealTextInput = document.getElementById('mealText');
+
+    // Set current time as default
+    const now = new Date();
+    const timeString = now.toTimeString().slice(0, 5);
+    mealTimeInput.value = timeString;
+
+    form.addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const time = mealTimeInput.value;
+        const text = mealTextInput.value.trim();
+
+        if (!text) {
+            showStatus('Please enter what you ate.', 'error');
+            return;
+        }
+
+        const submitBtn = form.querySelector('button[type="submit"]');
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Tracking...';
+        status.style.display = 'none';
+
+        try {
+            const response = await fetch('/api/log/meals', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCsrfToken()
+                },
+                body: JSON.stringify({
+                    time: time,
+                    original_text: text
+                })
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.detail || `HTTP ${response.status}: ${response.statusText}`);
+            }
+
+            const result = await response.json();
+            showStatus('Meal tracked successfully!', 'success');
+
+            // Clear form after successful submission
+            setTimeout(() => {
+                mealTextInput.value = '';
+                mealTimeInput.value = timeString; // Reset to current time
+            }, 1500);
+
+        } catch (error) {
+            showStatus(`Error tracking meal: ${error.message}`, 'error');
+        } finally {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Track Meal';
+        }
+    });
+
+    clearBtn.addEventListener('click', function() {
+        mealTextInput.value = '';
+        mealTimeInput.value = timeString;
+        status.style.display = 'none';
+    });
+
+    function showStatus(message, type) {
+        status.textContent = message;
+        status.className = `status-message ${type}`;
+        status.style.display = 'block';
+
+        // Hide after 3 seconds
+        setTimeout(() => {
+            status.style.display = 'none';
+        }, 3000);
+    }
+
+    function getCsrfToken() {
+        const name = 'csrftoken=';
+        const parts = document.cookie ? document.cookie.split(';') : [];
+        for (let c of parts) {
+            c = c.trim();
+            if (c.startsWith(name)) return decodeURIComponent(c.slice(name.length));
+        }
+        return '';
+    }
+});
+</script>
+{% endblock %}

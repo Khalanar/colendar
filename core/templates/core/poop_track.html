@@ -1,0 +1,342 @@
+{% extends 'core/base.html' %}
+{% load static %}
+
+{% block title %}Track Stool{% endblock %}
+{% block page_title %}Track Stool{% endblock %}
+
+{% block top_actions %}
+<a href="/log/" class="button">Back to Log</a>
+{% endblock %}
+
+{% block content %}
+<div class="poop-track-container">
+    <form id="stoolForm" class="stool-form">
+        <div class="form-row">
+            <div class="form-group">
+                <label for="stoolTime">Time</label>
+                <input type="time" id="stoolTime" />
+            </div>
+
+            <div class="form-group">
+                <label for="stoolBristol">Bristol Scale</label>
+                <select id="stoolBristol">
+                    <option value="1">1 - Hard pellets</option>
+                    <option value="2">2 - Lumpy sausage</option>
+                    <option value="3">3 - Cracked sausage</option>
+                    <option value="4" selected>4 - Smooth/soft sausage (ideal)</option>
+                    <option value="5">5 - Soft blobs</option>
+                    <option value="6">6 - Mushy pieces</option>
+                    <option value="7">7 - Watery</option>
+                </select>
+            </div>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label for="stoolQuantity">Quantity (1-5)</label>
+                <input type="number" id="stoolQuantity" min="1" max="5" value="1" />
+            </div>
+
+            <div class="form-group">
+                <label for="stoolUrgency">Urgency (1-5)</label>
+                <input type="number" id="stoolUrgency" min="1" max="5" />
+            </div>
+        </div>
+
+        <div class="form-row">
+            <div class="form-group">
+                <label for="stoolSmell">Smell (1 ok – 5 putrid)</label>
+                <input type="number" id="stoolSmell" min="1" max="5" />
+            </div>
+        </div>
+
+        <div class="checkbox-group">
+            <label class="checkbox-label">
+                <input type="checkbox" id="stoolFloats" />
+                <span class="checkmark"></span>
+                Floats
+            </label>
+
+            <label class="checkbox-label">
+                <input type="checkbox" id="stoolFatty" />
+                <span class="checkmark"></span>
+                Fatty
+            </label>
+
+            <label class="checkbox-label">
+                <input type="checkbox" id="stoolSoftTail" />
+                <span class="checkmark"></span>
+                Soft tail
+            </label>
+        </div>
+
+        <div class="form-actions">
+            <button type="submit" class="btn btn-primary">Track Stool</button>
+            <button type="button" id="clearBtn" class="btn btn-secondary">Clear</button>
+        </div>
+    </form>
+
+    <div id="status" class="status-message"></div>
+</div>
+
+<style>
+.poop-track-container {
+    max-width: 600px;
+    margin: 0 auto;
+    padding: 20px;
+}
+
+.stool-form {
+    background: white;
+    padding: 30px;
+    border-radius: 8px;
+    box-shadow: 0 2px 10px rgba(0,0,0,0.1);
+}
+
+.form-row {
+    display: flex;
+    gap: 15px;
+    margin-bottom: 20px;
+}
+
+.form-group {
+    flex: 1;
+    margin-bottom: 0;
+}
+
+.form-group label {
+    display: block;
+    margin-bottom: 8px;
+    font-weight: 600;
+    color: #333;
+}
+
+.form-group input,
+.form-group select {
+    width: 100%;
+    padding: 12px;
+    border: 1px solid #ddd;
+    border-radius: 4px;
+    font-size: 16px;
+    box-sizing: border-box;
+}
+
+.checkbox-group {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 20px;
+    margin: 20px 0;
+}
+
+.checkbox-label {
+    display: flex;
+    align-items: center;
+    cursor: pointer;
+    font-weight: 500;
+}
+
+.checkbox-label input[type="checkbox"] {
+    margin-right: 8px;
+    width: auto;
+}
+
+.form-actions {
+    display: flex;
+    gap: 10px;
+    margin-top: 30px;
+}
+
+.btn {
+    padding: 12px 24px;
+    border: none;
+    border-radius: 4px;
+    cursor: pointer;
+    font-size: 16px;
+    font-weight: 600;
+    flex: 1;
+}
+
+.btn-primary {
+    background-color: #007bff;
+    color: white;
+}
+
+.btn-primary:hover {
+    background-color: #0056b3;
+}
+
+.btn-secondary {
+    background-color: #6c757d;
+    color: white;
+}
+
+.btn-secondary:hover {
+    background-color: #545b62;
+}
+
+.btn:disabled {
+    opacity: 0.6;
+    cursor: not-allowed;
+}
+
+.status-message {
+    margin-top: 20px;
+    padding: 15px;
+    border-radius: 4px;
+    display: none;
+}
+
+.status-message.success {
+    background-color: #d4edda;
+    color: #155724;
+    border: 1px solid #c3e6cb;
+}
+
+.status-message.error {
+    background-color: #f8d7da;
+    color: #721c24;
+    border: 1px solid #f5c6cb;
+}
+
+/* Mobile optimizations */
+@media (max-width: 768px) {
+    .poop-track-container {
+        padding: 10px;
+    }
+
+    .stool-form {
+        padding: 20px;
+    }
+
+    .form-row {
+        flex-direction: column;
+        gap: 0;
+    }
+
+    .form-group {
+        margin-bottom: 20px;
+    }
+
+    .checkbox-group {
+        flex-direction: column;
+        gap: 15px;
+    }
+
+    .form-actions {
+        flex-direction: column;
+    }
+
+    .btn {
+        width: 100%;
+    }
+}
+</style>
+
+<script>
+document.addEventListener('DOMContentLoaded', function() {
+    const form = document.getElementById('stoolForm');
+    const clearBtn = document.getElementById('clearBtn');
+    const status = document.getElementById('status');
+    const stoolTimeInput = document.getElementById('stoolTime');
+
+    // Set current time as default
+    const now = new Date();
+    const timeString = now.toTimeString().slice(0, 5);
+    stoolTimeInput.value = timeString;
+
+    form.addEventListener('submit', async function(e) {
+        e.preventDefault();
+
+        const time = stoolTimeInput.value;
+        const bristol = document.getElementById('stoolBristol').value;
+        const quantity = document.getElementById('stoolQuantity').value;
+        const urgency = document.getElementById('stoolUrgency').value;
+        const smell = document.getElementById('stoolSmell').value;
+        const floats = document.getElementById('stoolFloats').checked;
+        const fatty = document.getElementById('stoolFatty').checked;
+        const softTail = document.getElementById('stoolSoftTail').checked;
+
+        const submitBtn = form.querySelector('button[type="submit"]');
+        submitBtn.disabled = true;
+        submitBtn.textContent = 'Tracking...';
+        status.style.display = 'none';
+
+        try {
+            const response = await fetch('/api/log/stools', {
+                method: 'POST',
+                headers: {
+                    'Content-Type': 'application/json',
+                    'X-CSRFToken': getCsrfToken()
+                },
+                body: JSON.stringify({
+                    time: time,
+                    bristol_scale: parseInt(bristol),
+                    quantity: parseInt(quantity),
+                    urgency: urgency ? parseInt(urgency) : null,
+                    smell: smell ? parseInt(smell) : null,
+                    floats: floats,
+                    fatty: fatty,
+                    soft_tail: softTail
+                })
+            });
+
+            if (!response.ok) {
+                const errorData = await response.json();
+                throw new Error(errorData.detail || `HTTP ${response.status}: ${response.statusText}`);
+            }
+
+            const result = await response.json();
+            showStatus('Stool tracked successfully!', 'success');
+
+            // Clear form after successful submission
+            setTimeout(() => {
+                clearForm();
+            }, 1500);
+
+        } catch (error) {
+            showStatus(`Error tracking stool: ${error.message}`, 'error');
+        } finally {
+            submitBtn.disabled = false;
+            submitBtn.textContent = 'Track Stool';
+        }
+    });
+
+    clearBtn.addEventListener('click', function() {
+        clearForm();
+        status.style.display = 'none';
+    });
+
+    function clearForm() {
+        document.getElementById('stoolBristol').value = '4';
+        document.getElementById('stoolQuantity').value = '1';
+        document.getElementById('stoolUrgency').value = '';
+        document.getElementById('stoolSmell').value = '';
+        document.getElementById('stoolFloats').checked = false;
+        document.getElementById('stoolFatty').checked = false;
+        document.getElementById('stoolSoftTail').checked = false;
+        stoolTimeInput.value = timeString;
+    }
+
+    function showStatus(message, type) {
+        status.textContent = message;
+        status.className = `status-message ${type}`;
+        status.style.display = 'block';
+
+        // Hide after 3 seconds
+        setTimeout(() => {
+            status.style.display = 'none';
+        }, 3000);
+    }
+
+    function getCsrfToken() {
+        const name = 'csrftoken=';
+        const parts = document.cookie ? document.cookie.split(';') : [];
+        for (let c of parts) {
+            c = c.trim();
+            if (c.startsWith(name)) return decodeURIComponent(c.slice(name.length));
+        }
+        return '';
+    }
+});
+</script>
+{% endblock %}

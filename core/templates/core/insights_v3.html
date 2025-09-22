@@ -1,0 +1,1520 @@
+{% extends 'core/base.html' %}
+{% load static %}
+
+{% block title %}Insights V3 - Colendar{% endblock %}
+{% block page_title %}Insights V3{% endblock %}
+{% block html_class %}insights-page{% endblock %}
+{% block body_class %}insights-page{% endblock %}
+
+{% block extra_css %}
+<style>
+        /* Override base template styles for insights page */
+        .layout {
+            background: #f5f5f5;
+            padding: 20px;
+            height: auto;
+            min-height: calc(100vh - var(--topbar-h));
+        }
+
+        .insights-container {
+            max-width: 1400px;
+            margin: 0 auto;
+            background: white;
+            padding: 20px;
+            border-radius: 8px;
+            box-shadow: 0 2px 4px rgba(0,0,0,0.1);
+        }
+
+        .controls {
+            display: flex;
+            gap: 15px;
+            margin-bottom: 20px;
+            align-items: center;
+            flex-wrap: wrap;
+        }
+
+        .control-group {
+            display: flex;
+            flex-direction: column;
+            gap: 5px;
+        }
+
+        .control-group label {
+            font-weight: bold;
+            font-size: 12px;
+        }
+
+        .control-group input, .control-group select {
+            padding: 8px;
+            border: 1px solid #ddd;
+            border-radius: 4px;
+        }
+
+        button {
+            padding: 10px 20px;
+            background: #007bff;
+            color: white;
+            border: none;
+            border-radius: 4px;
+            cursor: pointer;
+        }
+
+        button:hover {
+            background: #0056b3;
+        }
+
+        .section {
+            margin: 30px 0;
+        }
+
+        .section h3 {
+            color: #333;
+            border-bottom: 2px solid #007bff;
+            padding-bottom: 10px;
+        }
+
+        .table {
+            width: 100%;
+            border-collapse: collapse;
+            margin-top: 15px;
+        }
+
+        .table th, .table td {
+            padding: 12px;
+            text-align: left;
+            border-bottom: 1px solid #ddd;
+        }
+
+        .table th {
+            background: #f8f9fa;
+            font-weight: bold;
+        }
+
+        .table tr:hover {
+            background: #f5f5f5;
+        }
+
+        .bad {
+            color: #dc3545;
+            font-weight: bold;
+        }
+
+        .good {
+            color: #28a745;
+            font-weight: bold;
+        }
+
+        .neutral {
+            color: #6c757d;
+        }
+
+        .loading {
+            text-align: center;
+            padding: 20px;
+            color: #666;
+        }
+
+        .error {
+            color: #dc3545;
+            background: #f8d7da;
+            padding: 10px;
+            border-radius: 4px;
+            margin: 10px 0;
+        }
+
+        .stats {
+            display: grid;
+            grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 15px;
+            margin: 20px 0;
+        }
+
+        .stat-card {
+            background: #f8f9fa;
+            padding: 15px;
+            border-radius: 4px;
+            text-align: center;
+        }
+
+        .stat-number {
+            font-size: 24px;
+            font-weight: bold;
+            color: #007bff;
+        }
+
+        .stat-label {
+            font-size: 12px;
+            color: #666;
+            margin-top: 5px;
+        }
+
+        .chart-container {
+            background: #fafafa;
+            border: 1px solid #e0e0e0;
+            border-radius: 8px;
+            padding: 20px;
+            margin: 20px 0;
+            height: 500px;
+        }
+
+        .chart {
+            width: 100%;
+            height: 400px;
+            max-height: 400px;
+        }
+
+        .chart-legend {
+            display: flex;
+            flex-wrap: wrap;
+            gap: 20px;
+            margin-top: 15px;
+            justify-content: center;
+        }
+
+        .legend-item {
+            display: flex;
+            align-items: center;
+            gap: 8px;
+        }
+
+        .legend-color {
+            width: 16px;
+            height: 16px;
+            border-radius: 2px;
+        }
+
+        .day-details {
+            background: #f8f9fa;
+            border: 1px solid #dee2e6;
+            border-radius: 8px;
+            padding: 15px;
+            margin-top: 15px;
+            display: none;
+        }
+
+        .day-details h4 {
+            margin: 0 0 10px 0;
+            color: #495057;
+        }
+
+        .day-meals, .day-stools {
+            margin-bottom: 15px;
+        }
+
+        .day-meals h5, .day-stools h5 {
+            margin: 0 0 8px 0;
+            color: #6c757d;
+            font-size: 14px;
+        }
+
+        .meal-item, .stool-item {
+            background: white;
+            padding: 8px;
+            margin: 5px 0;
+            border-radius: 4px;
+            border-left: 3px solid #007bff;
+        }
+
+        .stool-item {
+            border-left-color: #28a745;
+        }
+
+        .stool-item.bad {
+            border-left-color: #dc3545;
+        }
+    </style>
+{% endblock %}
+
+{% block content %}
+<div class="insights-container">
+        <div class="page-description">
+            <p>Simple, accurate food-to-stool attribution</p>
+        </div>
+
+        <div class="controls">
+            <div class="control-group">
+                <label>Time Period</label>
+                <select id="timePeriod" onchange="updateDateRange()">
+                    <option value="custom">Custom Range</option>
+                    <option value="7d">Last 7 days</option>
+                    <option value="14d">Last 14 days</option>
+                    <option value="30d">Last 30 days</option>
+                    <option value="3m">Last 3 months</option>
+                    <option value="6m">Last 6 months</option>
+                    <option value="1y">Last year</option>
+                </select>
+            </div>
+            <div class="control-group">
+                <label>From Date</label>
+                <input type="date" id="fromDate" />
+            </div>
+            <div class="control-group">
+                <label>To Date</label>
+                <input type="date" id="toDate" />
+            </div>
+            <div class="control-group">
+                <label>Min Meals</label>
+                <input type="number" id="minMeals" value="1" min="1" />
+            </div>
+            <button id="loadInsightsBtn">Load Insights</button>
+        </div>
+
+
+        <div id="loading" class="loading" style="display: none;">
+            Loading insights...
+        </div>
+
+        <div id="error" class="error" style="display: none;"></div>
+
+        <div id="content" style="display: none;">
+            <div class="stats" id="stats"></div>
+
+            <div class="section">
+                <h3>Daily Trends</h3>
+                <p>Interactive chart showing daily poop outcomes, calories, and macros. Click on any date to see details.</p>
+                <div class="chart-container">
+                    <canvas id="dailyChart" class="chart"></canvas>
+                    <div class="chart-legend" id="chartLegend"></div>
+                </div>
+                <div class="day-details" id="dayDetails">
+                    <h4 id="dayDetailsTitle"></h4>
+                    <div class="day-meals" id="dayMeals"></div>
+                    <div class="day-stools" id="dayStools"></div>
+                </div>
+            </div>
+
+            <div class="section">
+                <h3>Food → Stool Effects (0-24h after meal)</h3>
+                <p>Each food gets credit/blame for stools that happen 0-24 hours after eating it. Click on a food to see detailed stool information.</p>
+                <div style="background: #f8f9fa; padding: 10px; border-radius: 4px; margin-bottom: 15px; font-size: 14px;">
+                    <strong>Traffic Light System:</strong>
+                    🟢 Green = 60%+ good stools (6+ total) |
+                    🔴 Red = 60%+ bad stools (6+ total) |
+                    🟡 Yellow = Mixed results (40-60% good, 6+ total) |
+                    ⚪ White = Not enough data (<6 stools)
+                </div>
+                <table class="table" id="foodEffects">
+                    <thead>
+                        <tr>
+                            <th>Food</th>
+                            <th>Total Stools</th>
+                            <th>Good Stools</th>
+                            <th>Bad Stools</th>
+                            <th>Good Rate</th>
+                            <th>Bad Rate</th>
+                            <th>Meals</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+
+            <div class="section">
+                <h3>Food → Stool Effects (0-6h after meal)</h3>
+                <p>Each food gets credit/blame for stools that happen 0-6 hours after eating it. Click on a food to see detailed stool information.</p>
+                <div style="background: #f8f9fa; padding: 10px; border-radius: 4px; margin-bottom: 15px; font-size: 14px;">
+                    <strong>Traffic Light System:</strong>
+                    🟢 Green = 60%+ good stools (6+ total) |
+                    🔴 Red = 60%+ bad stools (6+ total) |
+                    🟡 Yellow = Mixed results (40-60% good, 6+ total) |
+                    ⚪ White = Not enough data (<6 stools)
+                </div>
+                <table class="table" id="foodEffects6h">
+                    <thead>
+                        <tr>
+                            <th>Food</th>
+                            <th>Total Stools</th>
+                            <th>Good Stools</th>
+                            <th>Bad Stools</th>
+                            <th>Good Rate</th>
+                            <th>Bad Rate</th>
+                            <th>Meals</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+
+            <div class="section">
+                <h3>Food → Stool Effects (0-48h after meal)</h3>
+                <p>Each food gets credit/blame for stools that happen 0-48 hours after eating it. Click on a food to see detailed stool information.</p>
+                <div style="background: #f8f9fa; padding: 10px; border-radius: 4px; margin-bottom: 15px; font-size: 14px;">
+                    <strong>Traffic Light System:</strong>
+                    🟢 Green = 60%+ good stools (6+ total) |
+                    🔴 Red = 60%+ bad stools (6+ total) |
+                    🟡 Yellow = Mixed results (40-60% good, 6+ total) |
+                    ⚪ White = Not enough data (<6 stools)
+                </div>
+                <table class="table" id="foodEffects48h">
+                    <thead>
+                        <tr>
+                            <th>Food</th>
+                            <th>Total Stools</th>
+                            <th>Good Stools</th>
+                            <th>Bad Stools</th>
+                            <th>Good Rate</th>
+                            <th>Bad Rate</th>
+                            <th>Meals</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+
+            <div class="section" id="foodDetailSection" style="display: none;">
+                <h3 id="foodDetailTitle">Food Details</h3>
+                <p id="foodDetailDescription"></p>
+                <table class="table" id="foodDetailTable">
+                    <thead>
+                        <tr>
+                            <th>Meal Date/Time</th>
+                            <th>Stool Date/Time</th>
+                            <th>Hours After</th>
+                            <th>Bristol</th>
+                            <th>Urgency</th>
+                            <th>Fatty</th>
+                            <th>Soft Tail</th>
+                            <th>Smell</th>
+                            <th>Classification</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+                <button onclick="hideFoodDetail()" style="margin-top: 15px;">Close Details</button>
+            </div>
+
+            <div class="section">
+                <h3>Recent Meal-Stool Pairs</h3>
+                <p>Detailed view of which meals led to which stools.</p>
+                <table class="table" id="mealStoolPairs">
+                    <thead>
+                        <tr>
+                            <th>Meal Date/Time</th>
+                            <th>Foods</th>
+                            <th>Stool Date/Time</th>
+                            <th>Bristol</th>
+                            <th>Urgency</th>
+                            <th>Fatty</th>
+                            <th>Soft Tail</th>
+                            <th>Smell</th>
+                            <th>Classification</th>
+                        </tr>
+                    </thead>
+                    <tbody></tbody>
+                </table>
+            </div>
+        </div>
+    </div>
+{% endblock %}
+
+{% block scripts %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js"></script>
+<script>
+        // Format date to "Sep 14" format
+        function formatDate(dateString) {
+            const date = new Date(dateString);
+            const months = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun',
+                          'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+
+            const day = date.getDate();
+            const month = months[date.getMonth()];
+
+            return `${month} ${day}`;
+        }
+
+        // Set default dates (last 7 days)
+        function setDefaultDates() {
+            const today = new Date();
+            const weekAgo = new Date(today);
+            weekAgo.setDate(today.getDate() - 7);
+
+            document.getElementById('fromDate').value = weekAgo.toISOString().split('T')[0];
+            document.getElementById('toDate').value = today.toISOString().split('T')[0];
+        }
+
+        function showLoading() {
+            document.getElementById('loading').style.display = 'block';
+            document.getElementById('content').style.display = 'none';
+            document.getElementById('error').style.display = 'none';
+        }
+
+        function showError(message) {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('content').style.display = 'none';
+            document.getElementById('error').style.display = 'block';
+            document.getElementById('error').textContent = message;
+        }
+
+        function showContent() {
+            document.getElementById('loading').style.display = 'none';
+            document.getElementById('content').style.display = 'block';
+            document.getElementById('error').style.display = 'none';
+        }
+
+        function isGoodStool(bristol, urgency, fatty, softTail) {
+            return (bristol === 3 || bristol === 4) &&
+                   (urgency === null || urgency <= 2) &&
+                   !fatty;
+        }
+
+        function isBadStool(bristol, urgency, fatty, softTail) {
+            if (fatty || softTail) return true;
+            if (bristol >= 6) return true;
+            if (urgency >= 4) return true;
+            if (bristol === 5 && urgency >= 3) return true;
+            return false;
+        }
+
+        function getClassification(bristol, urgency, fatty, softTail) {
+            if (isGoodStool(bristol, urgency, fatty, softTail)) return 'GOOD';
+            if (isBadStool(bristol, urgency, fatty, softTail)) return 'BAD';
+            return 'NEUTRAL';
+        }
+
+        function loadInsights() {
+            showLoading();
+
+            const fromDate = document.getElementById('fromDate').value;
+            const toDate = document.getElementById('toDate').value;
+            const minMeals = document.getElementById('minMeals').value;
+
+            if (!fromDate || !toDate) {
+                showError('Please select both from and to dates');
+                return;
+            }
+
+            const url = `/api/insights/v3?from=${fromDate}&to=${toDate}&min_meals=${minMeals}`;
+
+            fetch(url)
+                .then(response => response.json())
+                .then(data => {
+                    if (data.error) {
+                        showError(data.error);
+                        return;
+                    }
+                    renderInsights(data);
+                    showContent();
+                })
+                .catch(error => {
+                    showError('Failed to load insights: ' + error.message);
+                });
+        }
+
+        // Store the current data globally for food detail view and chart
+        let currentData = null;
+        let dailyChart = null;
+
+        function renderInsights(data) {
+            currentData = data; // Store for food detail view and chart
+
+            // Render stats
+            const statsHtml = `
+                <div class="stat-card">
+                    <div class="stat-number">${data.total_meals}</div>
+                    <div class="stat-label">Total Meals</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number">${data.total_stools}</div>
+                    <div class="stat-label">Total Stools</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number">${data.good_stools}</div>
+                    <div class="stat-label">Good Stools</div>
+                </div>
+                <div class="stat-card">
+                    <div class="stat-number">${data.bad_stools}</div>
+                    <div class="stat-label">Bad Stools</div>
+                </div>
+            `;
+            document.getElementById('stats').innerHTML = statsHtml;
+
+            // Render daily chart
+            renderDailyChart(data);
+
+            // Render food effects with clickable food names
+            const foodEffectsTbody = document.querySelector('#foodEffects tbody');
+            foodEffectsTbody.innerHTML = '';
+
+            data.food_effects.forEach(food => {
+                const row = document.createElement('tr');
+                const goodRate = food.total_stools > 0 ? (food.good_stools / food.total_stools * 100).toFixed(1) : '0.0';
+                const badRate = food.total_stools > 0 ? (food.bad_stools / food.total_stools * 100).toFixed(1) : '0.0';
+
+                // Traffic light system: 6+ stools needed, 60%+ for green/red
+                let trafficLight = '';
+                if (food.total_stools >= 6) {
+                    const goodPercentage = parseFloat(goodRate);
+                    if (goodPercentage >= 60) {
+                        trafficLight = '🟢'; // Green - good food
+                    } else if (goodPercentage <= 40) {
+                        trafficLight = '🔴'; // Red - bad food
+                    } else {
+                        trafficLight = '🟡'; // Yellow - neutral/mixed
+                    }
+                } else {
+                    trafficLight = '⚪'; // White - not enough data
+                }
+
+                row.innerHTML = `
+                    <td><strong><a href="#" onclick="showFoodDetail('${food.name}'); return false;" style="color: #007bff; text-decoration: none;">${trafficLight} ${food.name}</a></strong></td>
+                    <td>${food.total_stools}</td>
+                    <td class="good">${food.good_stools}</td>
+                    <td class="bad">${food.bad_stools}</td>
+                    <td class="good">${goodRate}%</td>
+                    <td class="bad">${badRate}%</td>
+                    <td>${food.meals}</td>
+                `;
+                foodEffectsTbody.appendChild(row);
+            });
+
+            // Render food effects 6h
+            const foodEffects6hTbody = document.querySelector('#foodEffects6h tbody');
+            foodEffects6hTbody.innerHTML = '';
+
+            data.food_effects_6h.forEach(food => {
+                const row = document.createElement('tr');
+                const goodRate = food.total_stools > 0 ? (food.good_stools / food.total_stools * 100).toFixed(1) : '0.0';
+                const badRate = food.total_stools > 0 ? (food.bad_stools / food.total_stools * 100).toFixed(1) : '0.0';
+
+                // Traffic light system: 6+ stools needed, 60%+ for green/red
+                let trafficLight = '';
+                if (food.total_stools >= 6) {
+                    const goodPercentage = parseFloat(goodRate);
+                    if (goodPercentage >= 60) {
+                        trafficLight = '🟢'; // Green - good food
+                    } else if (goodPercentage <= 40) {
+                        trafficLight = '🔴'; // Red - bad food
+                    } else {
+                        trafficLight = '🟡'; // Yellow - neutral/mixed
+                    }
+                } else {
+                    trafficLight = '⚪'; // White - not enough data
+                }
+
+                row.innerHTML = `
+                    <td><strong><a href="#" onclick="showFoodDetail('${food.name}', '6h'); return false;" style="color: #007bff; text-decoration: none;">${trafficLight} ${food.name}</a></strong></td>
+                    <td>${food.total_stools}</td>
+                    <td class="good">${food.good_stools}</td>
+                    <td class="bad">${food.bad_stools}</td>
+                    <td class="good">${goodRate}%</td>
+                    <td class="bad">${badRate}%</td>
+                    <td>${food.meals}</td>
+                `;
+                foodEffects6hTbody.appendChild(row);
+            });
+
+            // Render food effects 48h
+            const foodEffects48hTbody = document.querySelector('#foodEffects48h tbody');
+            foodEffects48hTbody.innerHTML = '';
+
+            data.food_effects_48h.forEach(food => {
+                const row = document.createElement('tr');
+                const goodRate = food.total_stools > 0 ? (food.good_stools / food.total_stools * 100).toFixed(1) : '0.0';
+                const badRate = food.total_stools > 0 ? (food.bad_stools / food.total_stools * 100).toFixed(1) : '0.0';
+
+                // Traffic light system: 6+ stools needed, 60%+ for green/red
+                let trafficLight = '';
+                if (food.total_stools >= 6) {
+                    const goodPercentage = parseFloat(goodRate);
+                    if (goodPercentage >= 60) {
+                        trafficLight = '🟢'; // Green - good food
+                    } else if (goodPercentage <= 40) {
+                        trafficLight = '🔴'; // Red - bad food
+                    } else {
+                        trafficLight = '🟡'; // Yellow - neutral/mixed
+                    }
+                } else {
+                    trafficLight = '⚪'; // White - not enough data
+                }
+
+                row.innerHTML = `
+                    <td><strong><a href="#" onclick="showFoodDetail('${food.name}', '48h'); return false;" style="color: #007bff; text-decoration: none;">${trafficLight} ${food.name}</a></strong></td>
+                    <td>${food.total_stools}</td>
+                    <td class="good">${food.good_stools}</td>
+                    <td class="bad">${food.bad_stools}</td>
+                    <td class="good">${goodRate}%</td>
+                    <td class="bad">${badRate}%</td>
+                    <td>${food.meals}</td>
+                `;
+                foodEffects48hTbody.appendChild(row);
+            });
+
+            // Render meal-stool pairs
+            const mealStoolTbody = document.querySelector('#mealStoolPairs tbody');
+            mealStoolTbody.innerHTML = '';
+
+            data.meal_stool_pairs.forEach(pair => {
+                const row = document.createElement('tr');
+                const classification = getClassification(pair.stool.bristol, pair.stool.urgency, pair.stool.fatty, pair.stool.soft_tail);
+                const classificationClass = classification === 'GOOD' ? 'good' : classification === 'BAD' ? 'bad' : 'neutral';
+
+                row.innerHTML = `
+                    <td>${formatDate(pair.meal.date)} ${pair.meal.time || 'no time'}</td>
+                    <td>${pair.meal.foods.join(', ')}</td>
+                    <td>${formatDate(pair.stool.date)} ${pair.stool.time || 'no time'}</td>
+                    <td>${pair.stool.bristol}</td>
+                    <td>${pair.stool.urgency || 'none'}</td>
+                    <td>${pair.stool.fatty ? 'Yes' : 'No'}</td>
+                    <td>${pair.stool.soft_tail ? 'Yes' : 'No'}</td>
+                    <td>${pair.stool.smell || 'none'}</td>
+                    <td class="${classificationClass}">${classification}</td>
+                `;
+                mealStoolTbody.appendChild(row);
+            });
+        }
+
+        function showFoodDetail(foodName, timeWindow = '24h') {
+            if (!currentData) return;
+
+            // Find the food in the appropriate data based on time window
+            let food;
+            if (timeWindow === '6h') {
+                food = currentData.food_effects_6h.find(f => f.name === foodName);
+            } else if (timeWindow === '48h') {
+                food = currentData.food_effects_48h.find(f => f.name === foodName);
+            } else {
+                food = currentData.food_effects.find(f => f.name === foodName);
+            }
+
+            if (!food) return;
+
+            // Filter meal-stool pairs for this food
+            const foodPairs = currentData.meal_stool_pairs.filter(pair =>
+                pair.meal.foods.includes(foodName)
+            );
+
+            // Update the detail section title and description
+            document.getElementById('foodDetailTitle').textContent = `Details for: ${foodName}`;
+            document.getElementById('foodDetailDescription').textContent =
+                `This food was eaten in ${food.meals} meal(s) and was followed by ${food.total_stools} stool(s) within ${timeWindow}.`;
+
+            // Render the detail table
+            const detailTbody = document.querySelector('#foodDetailTable tbody');
+            detailTbody.innerHTML = '';
+
+            foodPairs.forEach(pair => {
+                const row = document.createElement('tr');
+                const classification = getClassification(pair.stool.bristol, pair.stool.urgency, pair.stool.fatty, pair.stool.soft_tail);
+                const classificationClass = classification === 'GOOD' ? 'good' : classification === 'BAD' ? 'bad' : 'neutral';
+
+                // Calculate hours after meal
+                const mealTime = new Date(pair.meal.date + (pair.meal.time ? 'T' + pair.meal.time : 'T12:00:00'));
+                const stoolTime = new Date(pair.stool.date + (pair.stool.time ? 'T' + pair.stool.time : 'T12:00:00'));
+                const hoursAfter = ((stoolTime - mealTime) / (1000 * 60 * 60)).toFixed(1);
+
+                row.innerHTML = `
+                    <td>${formatDate(pair.meal.date)} ${pair.meal.time || 'no time'}</td>
+                    <td>${formatDate(pair.stool.date)} ${pair.stool.time || 'no time'}</td>
+                    <td>${hoursAfter}h</td>
+                    <td>${pair.stool.bristol}</td>
+                    <td>${pair.stool.urgency || 'none'}</td>
+                    <td>${pair.stool.fatty ? 'Yes' : 'No'}</td>
+                    <td>${pair.stool.soft_tail ? 'Yes' : 'No'}</td>
+                    <td>${pair.stool.smell || 'none'}</td>
+                    <td class="${classificationClass}">${classification}</td>
+                `;
+                detailTbody.appendChild(row);
+            });
+
+            // Show the detail section
+            document.getElementById('foodDetailSection').style.display = 'block';
+
+            // Scroll to the detail section
+            document.getElementById('foodDetailSection').scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function hideFoodDetail() {
+            document.getElementById('foodDetailSection').style.display = 'none';
+        }
+
+        async function getTargetLines(dates) {
+            try {
+                const response = await fetch('/api/user/targets');
+                const targets = await response.json();
+                console.log('Fetched targets from database:', targets);
+
+                if (!targets || Object.keys(targets).length === 0) {
+                    console.log('No targets found in database');
+                    return [];
+                }
+
+                const targetLines = [];
+
+            // Create horizontal lines for each target
+            if (targets.target_calories) {
+                console.log('Adding calories target:', targets.target_calories);
+                targetLines.push({
+                    label: 'Calories Target',
+                    data: dates.map(() => parseFloat(targets.target_calories)),
+                    borderColor: '#ffc107',
+                    backgroundColor: 'transparent',
+                    borderWidth: 2,
+                    borderDash: [5, 5],
+                    pointRadius: 0,
+                    pointHoverRadius: 0,
+                    fill: false,
+                    yAxisID: 'y1'
+                });
+            }
+
+            if (targets.target_carbs) {
+                console.log('Adding carbs target:', targets.target_carbs);
+                targetLines.push({
+                    label: 'Carbs Target',
+                    data: dates.map(() => parseFloat(targets.target_carbs)),
+                    borderColor: '#17a2b8',
+                    backgroundColor: 'transparent',
+                    borderWidth: 2,
+                    borderDash: [5, 5],
+                    pointRadius: 0,
+                    pointHoverRadius: 0,
+                    fill: false,
+                    yAxisID: 'y1'
+                });
+            }
+
+            if (targets.target_fat) {
+                console.log('Adding fat target:', targets.target_fat);
+                targetLines.push({
+                    label: 'Fat Target',
+                    data: dates.map(() => parseFloat(targets.target_fat)),
+                    borderColor: '#6f42c1',
+                    backgroundColor: 'transparent',
+                    borderWidth: 2,
+                    borderDash: [5, 5],
+                    pointRadius: 0,
+                    pointHoverRadius: 0,
+                    fill: false,
+                    yAxisID: 'y1'
+                });
+            }
+
+            if (targets.target_protein) {
+                console.log('Adding protein target:', targets.target_protein);
+                targetLines.push({
+                    label: 'Protein Target',
+                    data: dates.map(() => parseFloat(targets.target_protein)),
+                    borderColor: '#fd7e14',
+                    backgroundColor: 'transparent',
+                    borderWidth: 2,
+                    borderDash: [5, 5],
+                    pointRadius: 0,
+                    pointHoverRadius: 0,
+                    fill: false,
+                    yAxisID: 'y1'
+                });
+            }
+
+            if (targets.target_fiber) {
+                console.log('Adding fiber target:', targets.target_fiber);
+                targetLines.push({
+                    label: 'Fiber Target',
+                    data: dates.map(() => parseFloat(targets.target_fiber)),
+                    borderColor: '#20c997',
+                    backgroundColor: 'transparent',
+                    borderWidth: 2,
+                    borderDash: [5, 5],
+                    pointRadius: 0,
+                    pointHoverRadius: 0,
+                    fill: false,
+                    yAxisID: 'y1'
+                });
+            }
+
+            console.log('Generated target lines:', targetLines);
+            return targetLines;
+            } catch (error) {
+                console.error('Error fetching targets:', error);
+                return [];
+            }
+        }
+
+        function findTargetIndex(dataLabel) {
+            // Map data labels to their corresponding target labels
+            const targetMap = {
+                'Calories': 'Calories Target',
+                'Carbs (g)': 'Carbs Target',
+                'Fat (g)': 'Fat Target',
+                'Protein (g)': 'Protein Target',
+                'Fiber (g)': 'Fiber Target'
+            };
+
+            const targetLabel = targetMap[dataLabel];
+            if (!targetLabel) return -1;
+
+            // Find the target dataset index
+            if (dailyChart && dailyChart.data && dailyChart.data.datasets) {
+                for (let i = 0; i < dailyChart.data.datasets.length; i++) {
+                    if (dailyChart.data.datasets[i].label === targetLabel) {
+                        return i;
+                    }
+                }
+            }
+            return -1;
+        }
+
+        function recalculateChartScale(chart) {
+            // Find the maximum value among all visible datasets on the right Y-axis (y1)
+            let maxValue = 0;
+
+            // Check visible macro datasets (excluding stool datasets which use time of day on left axis)
+            const macroDatasets = chart.data.datasets.filter((dataset, index) => {
+                return chart.isDatasetVisible(index) &&
+                       !dataset.label.includes('Stools') &&
+                       !dataset.label.includes('Target') &&
+                       dataset.yAxisID === 'y1';
+            });
+
+            // Find max value in visible macro data
+            macroDatasets.forEach(dataset => {
+                if (dataset.data && dataset.data.length > 0) {
+                    const datasetMax = Math.max(...dataset.data.filter(val => val !== null && val !== undefined));
+                    maxValue = Math.max(maxValue, datasetMax);
+                }
+            });
+
+            // Check visible target lines
+            const targetDatasets = chart.data.datasets.filter((dataset, index) => {
+                return chart.isDatasetVisible(index) &&
+                       dataset.label.includes('Target') &&
+                       dataset.yAxisID === 'y1';
+            });
+
+            targetDatasets.forEach(dataset => {
+                if (dataset.data && dataset.data.length > 0) {
+                    const targetValue = dataset.data[0]; // Target lines have constant values
+                    if (targetValue !== null && targetValue !== undefined) {
+                        maxValue = Math.max(maxValue, targetValue);
+                    }
+                }
+            });
+
+            // Add some padding (10% of max value, minimum 50)
+            const padding = Math.max(50, maxValue * 0.1);
+            const newMax = maxValue + padding;
+
+            // Update only the right Y-axis scale (y1) - left axis (y) stays 0-24 for time
+            chart.options.scales.y1.max = newMax;
+            chart.options.scales.y1.ticks.stepSize = Math.max(50, newMax / 5);
+
+            console.log('Recalculated right Y-axis scale - max value:', maxValue, 'new max:', newMax);
+        }
+
+        async function renderDailyChart(data) {
+            // Destroy existing chart
+            if (dailyChart) {
+                console.log('Destroying existing chart');
+                dailyChart.destroy();
+                dailyChart = null;
+            }
+
+            // Process daily data for macros
+            const dailyData = {};
+            const stoolPoints = [];
+
+            // Process all meals
+            data.all_meals.forEach(meal => {
+                const date = meal.date;
+                if (!dailyData[date]) {
+                    dailyData[date] = {
+                        date: date,
+                        calories: 0,
+                        carbs: 0,
+                        fat: 0,
+                        protein: 0,
+                        fiber: 0,
+                        meals: [],
+                        stools: []
+                    };
+                }
+
+                // Add meal (avoid duplicates)
+                const mealExists = dailyData[date].meals.some(m =>
+                    m.time === meal.time && m.foods.join(',') === meal.foods.join(',')
+                );
+                if (!mealExists) {
+                    dailyData[date].meals.push(meal);
+                    // Add macros
+                    if (meal.macros) {
+                        dailyData[date].calories += meal.macros.calories || 0;
+                        dailyData[date].carbs += meal.macros.carbs || 0;
+                        dailyData[date].fat += meal.macros.fat || 0;
+                        dailyData[date].protein += meal.macros.protein || 0;
+                        dailyData[date].fiber += meal.macros.fiber || 0;
+                    }
+                }
+            });
+
+            // Process all stools
+            data.all_stools.forEach(stool => {
+                const date = stool.date;
+                if (!dailyData[date]) {
+                    dailyData[date] = {
+                        date: date,
+                        calories: 0,
+                        carbs: 0,
+                        fat: 0,
+                        protein: 0,
+                        fiber: 0,
+                        meals: [],
+                        stools: []
+                    };
+                }
+
+                // Add stool (avoid duplicates)
+                const stoolExists = dailyData[date].stools.some(s =>
+                    s.time === stool.time && s.bristol === stool.bristol
+                );
+                if (!stoolExists) {
+                    dailyData[date].stools.push(stool);
+
+                    // Create stool point for scatter plot
+                    const stoolTime = stool.time || '12:00:00';
+                    const [hours, minutes] = stoolTime.split(':').map(Number);
+                    const timeOfDay = hours + minutes / 60; // Convert to decimal hours
+
+                    const classification = getClassification(stool.bristol, stool.urgency, stool.fatty, stool.soft_tail);
+                    const color = classification === 'GOOD' ? '#28a745' : classification === 'BAD' ? '#dc3545' : '#6c757d';
+
+                    stoolPoints.push({
+                        x: formatDate(date),
+                        y: timeOfDay,
+                        classification: classification,
+                        bristol: stool.bristol,
+                        urgency: stool.urgency,
+                        fatty: stool.fatty,
+                        soft_tail: stool.soft_tail,
+                        smell: stool.smell,
+                        time: stool.time,
+                        color: color
+                    });
+                }
+            });
+
+            // Sort dates and format them consistently
+            const sortedDates = Object.keys(dailyData).sort();
+            const formattedDates = sortedDates.map(date => formatDate(date));
+            const chartData = sortedDates.map(date => dailyData[date]);
+
+            // Create chart with fixed dimensions
+            const ctx = document.getElementById('dailyChart').getContext('2d');
+
+            // Calculate fixed max values to prevent auto-scaling, including target values
+            const dataMax = Math.max(...chartData.map(d => Math.max(d.calories, d.carbs, d.fat, d.protein, d.fiber)));
+
+            // Get target values to include in max calculation
+            const saved = localStorage.getItem('macroTargets');
+            let targetMax = 0;
+            if (saved) {
+                const targets = JSON.parse(saved);
+                const targetValues = [
+                    parseFloat(targets.calories) || 0,
+                    parseFloat(targets.carbs) || 0,
+                    parseFloat(targets.fat) || 0,
+                    parseFloat(targets.protein) || 0,
+                    parseFloat(targets.fiber) || 0
+                ];
+                targetMax = Math.max(...targetValues);
+            }
+
+            const maxCalories = Math.max(100, Math.max(dataMax, targetMax) * 1.1);
+
+            // Create base datasets
+            const baseDatasets = [
+                {
+                    label: 'Good Stools',
+                    data: stoolPoints.filter(p => p.classification === 'GOOD').map(p => {
+                        return {x: p.x, y: p.y}; // Use time of day (p.y)
+                    }),
+                    borderColor: '#28a745',
+                    backgroundColor: '#28a745',
+                    pointStyle: 'circle',
+                    pointRadius: 8,
+                    pointHoverRadius: 8, // Fixed hover radius
+                    borderWidth: 2,
+                    fill: false,
+                    showLine: false,
+                    yAxisID: 'y' // Use left axis for time of day
+                },
+                {
+                    label: 'Bad Stools',
+                    data: stoolPoints.filter(p => p.classification === 'BAD').map(p => {
+                        return {x: p.x, y: p.y}; // Use time of day (p.y)
+                    }),
+                    borderColor: '#dc3545',
+                    backgroundColor: '#dc3545',
+                    pointStyle: 'circle',
+                    pointRadius: 8,
+                    pointHoverRadius: 8, // Fixed hover radius
+                    borderWidth: 2,
+                    fill: false,
+                    showLine: false,
+                    yAxisID: 'y' // Use left axis for time of day
+                },
+                {
+                    label: 'Calories',
+                    data: chartData.map(d => d.calories),
+                    borderColor: '#ffc107',
+                    backgroundColor: 'rgba(255, 193, 7, 0.1)',
+                    borderWidth: 1.5,
+                    tension: 0,
+                    yAxisID: 'y1'
+                },
+                {
+                    label: 'Carbs (g)',
+                    data: chartData.map(d => d.carbs),
+                    borderColor: '#17a2b8',
+                    backgroundColor: 'rgba(23, 162, 184, 0.1)',
+                    borderWidth: 1.5,
+                    tension: 0,
+                    yAxisID: 'y1'
+                },
+                {
+                    label: 'Fat (g)',
+                    data: chartData.map(d => d.fat),
+                    borderColor: '#6f42c1',
+                    backgroundColor: 'rgba(111, 66, 193, 0.1)',
+                    borderWidth: 1.5,
+                    tension: 0,
+                    yAxisID: 'y1'
+                },
+                {
+                    label: 'Protein (g)',
+                    data: chartData.map(d => d.protein),
+                    borderColor: '#fd7e14',
+                    backgroundColor: 'rgba(253, 126, 20, 0.1)',
+                    borderWidth: 1.5,
+                    tension: 0,
+                    yAxisID: 'y1'
+                },
+                {
+                    label: 'Fiber (g)',
+                    data: chartData.map(d => d.fiber),
+                    borderColor: '#20c997',
+                    backgroundColor: 'rgba(32, 201, 151, 0.1)',
+                    borderWidth: 1.5,
+                    tension: 0,
+                    yAxisID: 'y1'
+                }
+            ];
+
+            // Add target lines
+            const targetLines = await getTargetLines(sortedDates);
+            const allDatasets = baseDatasets.concat(targetLines);
+
+            console.log('Base datasets:', baseDatasets.length);
+            console.log('Target lines:', targetLines.length);
+            console.log('Target lines details:', targetLines);
+            console.log('Total datasets:', allDatasets.length);
+
+            dailyChart = new Chart(ctx, {
+                type: 'line',
+                data: {
+                    labels: formattedDates,
+                    datasets: allDatasets
+                },
+                options: {
+                    responsive: true,
+                    maintainAspectRatio: false,
+                    animation: {
+                        duration: 0 // Disable animations to prevent scaling issues
+                    },
+                    interaction: {
+                        intersect: false,
+                        mode: 'point'
+                    },
+                    hover: {
+                        animationDuration: 0 // Disable hover animations
+                    },
+                    elements: {
+                        point: {
+                            hoverRadius: 10 // Fixed hover radius
+                        }
+                    },
+                    onHover: function(event, elements) {
+                        // Prevent scaling issues on hover
+                        event.native.target.style.cursor = elements.length > 0 ? 'pointer' : 'default';
+                    },
+                    onClick: (event, elements) => {
+                        if (elements.length > 0) {
+                            const element = elements[0];
+                            const datasetIndex = element.datasetIndex;
+                            const dataIndex = element.index;
+
+                            if (datasetIndex === 0 || datasetIndex === 1) {
+                                // Stool point clicked
+                                const stoolPoint = stoolPoints.find(p =>
+                                    p.classification === (datasetIndex === 0 ? 'GOOD' : 'BAD') &&
+                                    p.x === formattedDates[dataIndex]
+                                );
+                                if (stoolPoint) {
+                                    showStoolDetails(stoolPoint);
+                                }
+                            } else {
+                                // Macro line clicked - show day details
+                                const date = sortedDates[dataIndex];
+                                showDayDetails(date, dailyData[date]);
+                            }
+                        } else {
+                            // No specific element clicked, try to detect date from click position
+                            const canvasPosition = Chart.helpers.getRelativePosition(event, dailyChart);
+                            const dataX = dailyChart.scales.x.getValueForPixel(canvasPosition.x);
+
+                            if (dataX >= 0 && dataX < sortedDates.length) {
+                                const date = sortedDates[dataX];
+                                if (dailyData[date]) {
+                                    showDayDetails(date, dailyData[date]);
+                                }
+                            }
+                        }
+                    },
+                    scales: {
+                        x: {
+                            type: 'category',
+                            display: true,
+                            title: {
+                                display: true,
+                                text: 'Date'
+                            }
+                        },
+                        y: {
+                            type: 'linear',
+                            display: true,
+                            position: 'left',
+                            title: {
+                                display: true,
+                                text: 'Time of Day'
+                            },
+                            min: 0,
+                            max: 24,
+                            beginAtZero: true,
+                            grace: 0,
+                            reverse: true,
+                            ticks: {
+                                stepSize: 2,
+                                callback: function(value) {
+                                    return value + ':00';
+                                }
+                            }
+                        },
+                        y1: {
+                            type: 'linear',
+                            display: true,
+                            position: 'right',
+                            title: {
+                                display: true,
+                                text: 'Calories & Macros'
+                            },
+                            min: 0,
+                            max: maxCalories,
+                            beginAtZero: true,
+                            grace: 0,
+                            ticks: {
+                                stepSize: Math.max(50, maxCalories / 5)
+                            }
+                        }
+                    },
+                    plugins: {
+                        legend: {
+                            display: true,
+                            position: 'top',
+                            onClick: function(e, legendItem, legend) {
+                                const index = legendItem.datasetIndex;
+                                const chart = legend.chart;
+                                const dataset = chart.data.datasets[index];
+
+                                if (chart.isDatasetVisible(index)) {
+                                    chart.hide(index);
+                                    legendItem.hidden = true;
+
+                                    // Hide corresponding target line
+                                    const targetIndex = findTargetIndex(dataset.label);
+                                    if (targetIndex !== -1 && chart.isDatasetVisible(targetIndex)) {
+                                        chart.hide(targetIndex);
+                                        chart.data.datasets[targetIndex].hidden = true;
+                                    }
+                                } else {
+                                    chart.show(index);
+                                    legendItem.hidden = false;
+
+                                    // Show corresponding target line
+                                    const targetIndex = findTargetIndex(dataset.label);
+                                    if (targetIndex !== -1) {
+                                        chart.show(targetIndex);
+                                        chart.data.datasets[targetIndex].hidden = false;
+                                    }
+                                }
+
+                                // Recalculate Y-axis scale based on visible data
+                                recalculateChartScale(chart);
+
+                                // Recalculate chart height and redraw
+                                chart.update('none');
+                            }
+                        },
+                        tooltip: {
+                            callbacks: {
+                                title: function(context) {
+                                    return context[0].label;
+                                },
+                                label: function(context) {
+                                    if (context.datasetIndex === 0 || context.datasetIndex === 1) {
+                                        // Find the original stool point data
+                                        const originalDate = context.label;
+                                        const stoolPoint = stoolPoints.find(p =>
+                                            p.classification === (context.datasetIndex === 0 ? 'GOOD' : 'BAD') &&
+                                            p.x === originalDate
+                                        );
+                                        if (stoolPoint) {
+                                            return [
+                                                `${context.dataset.label}`,
+                                                `Time: ${stoolPoint.time || 'unknown'}`,
+                                                `Bristol: ${stoolPoint.bristol}`,
+                                                `Urgency: ${stoolPoint.urgency || 'none'}`,
+                                                `Fatty: ${stoolPoint.fatty ? 'Yes' : 'No'}`,
+                                                `Soft tail: ${stoolPoint.soft_tail ? 'Yes' : 'No'}`,
+                                                `Smell: ${stoolPoint.smell || 'none'}`
+                                            ];
+                                        }
+                                    }
+                                    return context.dataset.label + ': ' + context.parsed.y;
+                                }
+                            }
+                        }
+                    }
+                }
+            });
+
+            // Store data for details
+            window.dailyData = dailyData;
+            window.stoolPoints = stoolPoints;
+        }
+
+        async function showDayDetails(date, dayData) {
+            const dayDetails = document.getElementById('dayDetails');
+            const dayDetailsTitle = document.getElementById('dayDetailsTitle');
+            const dayMeals = document.getElementById('dayMeals');
+            const dayStools = document.getElementById('dayStools');
+
+            dayDetailsTitle.textContent = `Details for ${formatDate(date)}`;
+
+            // Calculate total macros for the day
+            const totalMacros = {
+                calories: dayData.calories || 0,
+                carbs: dayData.carbs || 0,
+                fat: dayData.fat || 0,
+                protein: dayData.protein || 0,
+                fiber: dayData.fiber || 0
+            };
+
+            // Fetch targets and calculate missing macros
+            let targets = null;
+            let missingMacros = null;
+            try {
+                const response = await fetch('/api/user/targets');
+                targets = await response.json();
+                if (targets) {
+                    missingMacros = {
+                        calories: Math.max(0, (targets.target_calories || 0) - totalMacros.calories),
+                        carbs: Math.max(0, (targets.target_carbs || 0) - totalMacros.carbs),
+                        fat: Math.max(0, (targets.target_fat || 0) - totalMacros.fat),
+                        protein: Math.max(0, (targets.target_protein || 0) - totalMacros.protein),
+                        fiber: Math.max(0, (targets.target_fiber || 0) - totalMacros.fiber)
+                    };
+                }
+            } catch (error) {
+                console.error('Error fetching targets:', error);
+            }
+
+            // Render meals with macro summary
+            dayMeals.innerHTML = '<h5>Meals</h5>';
+
+            // Add macro summary at the top
+            let macroSummary = `<div class="macro-summary" style="background: #f8f9fa; padding: 10px; border-radius: 4px; margin-bottom: 15px; font-size: 14px;">`;
+            macroSummary += `<strong>Daily Totals:</strong> Cal: ${totalMacros.calories}, C: ${totalMacros.carbs}g, F: ${totalMacros.fat}g, P: ${totalMacros.protein}g, Fi: ${totalMacros.fiber}g`;
+
+            if (targets && missingMacros) {
+                const missingParts = [];
+                if (missingMacros.calories > 0) missingParts.push(`Cal: -${missingMacros.calories}`);
+                if (missingMacros.carbs > 0) missingParts.push(`C: -${missingMacros.carbs}`);
+                if (missingMacros.fat > 0) missingParts.push(`F: -${missingMacros.fat}`);
+                if (missingMacros.protein > 0) missingParts.push(`P: -${missingMacros.protein}`);
+                if (missingMacros.fiber > 0) missingParts.push(`Fi: -${missingMacros.fiber}`);
+
+                if (missingParts.length > 0) {
+                    macroSummary += `<br><strong>Missing:</strong> ${missingParts.join(', ')}`;
+                } else {
+                    macroSummary += `<br><strong>All targets met!</strong>`;
+                }
+            }
+            macroSummary += `</div>`;
+            dayMeals.innerHTML += macroSummary;
+
+            if (dayData.meals.length === 0) {
+                dayMeals.innerHTML += '<p>No meals recorded</p>';
+            } else {
+                dayData.meals.forEach(meal => {
+                    const mealDiv = document.createElement('div');
+                    mealDiv.className = 'meal-item';
+
+                    // Format macros if available
+                    let macroInfo = '';
+                    if (meal.macros) {
+                        const macros = meal.macros;
+                        macroInfo = `<br><small>Cal: ${macros.calories || 0}, C: ${macros.carbs || 0}g, F: ${macros.fat || 0}g, P: ${macros.protein || 0}g, Fi: ${macros.fiber || 0}g</small>`;
+                    }
+
+                    mealDiv.innerHTML = `
+                        <strong>${meal.time || 'No time'}</strong><br>
+                        ${meal.foods.join(', ')}${macroInfo}
+                    `;
+                    dayMeals.appendChild(mealDiv);
+                });
+            }
+
+            // Render stools
+            dayStools.innerHTML = '<h5>Stools</h5>';
+            if (dayData.stools.length === 0) {
+                dayStools.innerHTML += '<p>No stools recorded</p>';
+            } else {
+                dayData.stools.forEach(stool => {
+                    const stoolDiv = document.createElement('div');
+                    const classification = getClassification(stool.bristol, stool.urgency, stool.fatty, stool.soft_tail);
+                    stoolDiv.className = `stool-item ${classification.toLowerCase()}`;
+                    stoolDiv.innerHTML = `
+                        <strong>${stool.time || 'No time'}</strong> -
+                        Bristol ${stool.bristol},
+                        Urgency ${stool.urgency || 'none'},
+                        Fatty ${stool.fatty ? 'Yes' : 'No'},
+                        Soft tail ${stool.soft_tail ? 'Yes' : 'No'},
+                        Smell ${stool.smell || 'none'}<br>
+                        <span class="${classification.toLowerCase()}">${classification}</span>
+                    `;
+                    dayStools.appendChild(stoolDiv);
+                });
+            }
+
+            dayDetails.style.display = 'block';
+            dayDetails.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        function showStoolDetails(stoolPoint) {
+            const dayDetails = document.getElementById('dayDetails');
+            const dayDetailsTitle = document.getElementById('dayDetailsTitle');
+            const dayMeals = document.getElementById('dayMeals');
+            const dayStools = document.getElementById('dayStools');
+
+            const hours = Math.floor(stoolPoint.y);
+            const minutes = Math.round((stoolPoint.y - hours) * 60);
+            const timeStr = `${hours.toString().padStart(2, '0')}:${minutes.toString().padStart(2, '0')}`;
+
+            dayDetailsTitle.textContent = `Stool Details - ${stoolPoint.x} at ${timeStr}`;
+
+            // Show stool details
+            dayMeals.innerHTML = '<h5>Stool Information</h5>';
+            const stoolDiv = document.createElement('div');
+            stoolDiv.className = `stool-item ${stoolPoint.classification.toLowerCase()}`;
+            stoolDiv.innerHTML = `
+                <strong>Time:</strong> ${timeStr}<br>
+                <strong>Bristol:</strong> ${stoolPoint.bristol}<br>
+                <strong>Urgency:</strong> ${stoolPoint.urgency || 'none'}<br>
+                <strong>Fatty:</strong> ${stoolPoint.fatty ? 'Yes' : 'No'}<br>
+                <strong>Soft tail:</strong> ${stoolPoint.soft_tail ? 'Yes' : 'No'}<br>
+                <strong>Smell:</strong> ${stoolPoint.smell || 'none'}<br>
+                <strong>Classification:</strong> <span class="${stoolPoint.classification.toLowerCase()}">${stoolPoint.classification}</span>
+            `;
+            dayMeals.appendChild(stoolDiv);
+
+            // Clear stools section
+            dayStools.innerHTML = '';
+
+            dayDetails.style.display = 'block';
+            dayDetails.scrollIntoView({ behavior: 'smooth' });
+        }
+
+        // Initialize
+        // Time period selector functions
+        function updateDateRange() {
+            const timePeriod = document.getElementById('timePeriod').value;
+            if (timePeriod === 'custom') return;
+
+            const today = new Date();
+            const toDate = today.toISOString().split('T')[0];
+            let fromDate;
+
+            switch (timePeriod) {
+                case '7d':
+                    fromDate = new Date(today.getTime() - 7 * 24 * 60 * 60 * 1000);
+                    break;
+                case '14d':
+                    fromDate = new Date(today.getTime() - 14 * 24 * 60 * 60 * 1000);
+                    break;
+                case '30d':
+                    fromDate = new Date(today.getTime() - 30 * 24 * 60 * 60 * 1000);
+                    break;
+                case '3m':
+                    fromDate = new Date(today.getFullYear(), today.getMonth() - 3, today.getDate());
+                    break;
+                case '6m':
+                    fromDate = new Date(today.getFullYear(), today.getMonth() - 6, today.getDate());
+                    break;
+                case '1y':
+                    fromDate = new Date(today.getFullYear() - 1, today.getMonth(), today.getDate());
+                    break;
+            }
+
+            document.getElementById('fromDate').value = fromDate.toISOString().split('T')[0];
+            document.getElementById('toDate').value = toDate;
+        }
+
+        // Target macros functions
+
+        setDefaultDates();
+
+        // Test the formatDate function
+        console.log('Testing formatDate function:');
+        console.log('2025-06-13 should become:', formatDate('2025-06-13'));
+        console.log('2025-09-22 should become:', formatDate('2025-09-22'));
+
+        // Test target functionality
+        function testTargets() {
+            console.log('Testing target functionality...');
+            const testTargets = {
+                calories: '2000',
+                carbs: '250',
+                fat: '80',
+                protein: '150',
+                fiber: '30'
+            };
+            localStorage.setItem('macroTargets', JSON.stringify(testTargets));
+            console.log('Set test targets:', testTargets);
+
+            if (currentData) {
+                console.log('Refreshing chart with test targets');
+                setTimeout(() => {
+                    renderDailyChart(currentData);
+                }, 100);
+            }
+        }
+
+        // Make test function available globally for debugging
+        window.testTargets = testTargets;
+
+        // Add event listener for load insights button
+        document.getElementById('loadInsightsBtn').addEventListener('click', loadInsights);
+
+        // Auto-load insights for last 7 days on page load
+        window.addEventListener('load', function() {
+            console.log('Page loaded, auto-loading insights...');
+            loadInsights();
+        });
+
+        // Also try to load immediately if DOM is already ready
+        if (document.readyState === 'loading') {
+            console.log('DOM still loading, waiting for load event');
+        } else {
+            console.log('DOM already ready, loading insights immediately');
+            loadInsights();
+        }
+    </script>
+{% endblock %}

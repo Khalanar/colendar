@@ -1,20 +1,14 @@
+{% extends 'core/base.html' %}
 {% load static %}
-<!doctype html>
-<html lang="en">
-  <head>
-    <meta charset="utf-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1" />
-    <title>Settings - Colendar</title>
-    <link rel="stylesheet" href="{% static 'core/styles.css' %}" />
-  </head>
-  <body>
-    <div class="settings-container">
-      <header class="settings-header">
-        <h1>Settings</h1>
-        <a href="{% url 'index' %}" class="back-btn">← Back to Calendar</a>
-      </header>
 
-      <main class="settings-content">
+{% block title %}Settings - Colendar{% endblock %}
+{% block page_title %}Settings{% endblock %}
+{% block html_class %}settings-page{% endblock %}
+{% block body_class %}settings-page{% endblock %}
+
+{% block content %}
+<div class="settings-container">
+  <main class="settings-content">
         {% if messages %}
           <div class="messages">
             {% for message in messages %}
@@ -50,6 +44,67 @@
         </div>
 
         <div class="settings-section">
+          <h2>AI Integration</h2>
+          <form method="post" class="settings-form">
+            {% csrf_token %}
+            <div class="form-group">
+              <label for="openai_api_key">OpenAI API Key</label>
+              <input type="password" id="openai_api_key" name="openai_api_key" value="" placeholder="sk-..." />
+              <small class="hint">Stored per user; used to parse meals and compute macros. {% if has_openai_key %}<strong>Key is set.</strong>{% else %}<strong>No key saved.</strong>{% endif %}</small>
+            </div>
+            <div class="form-group">
+              <label for="nutritionix_app_id">Nutritionix App ID</label>
+              <input type="text" id="nutritionix_app_id" name="nutritionix_app_id" value="{{ nutritionix_app_id }}" placeholder="app id" />
+            </div>
+            <div class="form-group">
+              <label for="nutritionix_api_key">Nutritionix API Key</label>
+              <input type="password" id="nutritionix_api_key" name="nutritionix_api_key" value="" placeholder="key" />
+            </div>
+            <div class="form-group">
+              <label for="parser_provider">Parser Provider</label>
+              <select id="parser_provider" name="parser_provider">
+                <option value="openai" {% if parser_provider == 'openai' %}selected{% endif %}>OpenAI</option>
+                <option value="nutritionix" {% if parser_provider == 'nutritionix' %}selected{% endif %}>Nutritionix</option>
+              </select>
+            </div>
+            <button type="submit" name="save_ai" value="1" class="save-btn">Save AI Settings</button>
+          </form>
+        </div>
+
+        <div class="settings-section">
+          <h2>Daily Target Macros</h2>
+          <form method="post" class="settings-form">
+            {% csrf_token %}
+            <div class="macro-targets">
+              <div class="target-group">
+                <label for="target_calories">Calories</label>
+                <input type="number" id="target_calories" name="target_calories" value="{% if user_prefs %}{{ user_prefs.target_calories }}{% else %}2300{% endif %}" min="0" step="1" />
+              </div>
+              <div class="target-group">
+                <label for="target_carbs">Carbs (g)</label>
+                <input type="number" id="target_carbs" name="target_carbs" value="{% if user_prefs %}{{ user_prefs.target_carbs }}{% else %}95{% endif %}" min="0" step="1" />
+              </div>
+              <div class="target-group">
+                <label for="target_fat">Fat (g)</label>
+                <input type="number" id="target_fat" name="target_fat" value="{% if user_prefs %}{{ user_prefs.target_fat }}{% else %}135{% endif %}" min="0" step="1" />
+              </div>
+              <div class="target-group">
+                <label for="target_protein">Protein (g)</label>
+                <input type="number" id="target_protein" name="target_protein" value="{% if user_prefs %}{{ user_prefs.target_protein }}{% else %}150{% endif %}" min="0" step="1" />
+              </div>
+              <div class="target-group">
+                <label for="target_fiber">Fiber (g)</label>
+                <input type="number" id="target_fiber" name="target_fiber" value="{% if user_prefs %}{{ user_prefs.target_fiber }}{% else %}40{% endif %}" min="0" step="1" />
+              </div>
+            </div>
+            <div class="target-buttons">
+              <button type="submit" name="save_targets" value="1" class="save-btn">Save Targets</button>
+              <button type="button" id="clearTargets" class="clear-btn">Clear Targets</button>
+            </div>
+          </form>
+        </div>
+
+        <div class="settings-section">
           <h2>Account Actions</h2>
           <div class="action-buttons">
             <a href="{% url 'account_logout' %}" class="logout-btn">Logout</a>
@@ -57,5 +112,19 @@
         </div>
       </main>
     </div>
-  </body>
-</html>
+{% endblock %}
+
+{% block scripts %}
+<script>
+  // Clear targets button functionality - reset to defaults
+  document.getElementById('clearTargets').addEventListener('click', function(e) {
+    e.preventDefault(); // Prevent any form submission
+    document.getElementById('target_calories').value = 2300;
+    document.getElementById('target_carbs').value = 95;
+    document.getElementById('target_fat').value = 135;
+    document.getElementById('target_protein').value = 150;
+    document.getElementById('target_fiber').value = 40;
+    alert('Targets reset to defaults! Click "Save Targets" to save.');
+  });
+</script>
+{% endblock %}

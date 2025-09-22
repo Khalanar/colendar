@@ -101,16 +101,23 @@ Visit http://127.0.0.1:8001/
 
 ## Usage Tips
 - Login at `/accounts/login/`. Settings at `/settings/`. Logout at `/accounts/logout/`.
-- Create events with the “＋” button in Events.
+- Create events with the "＋" button in Events.
 - To add items quickly: pick the radio button for a draw event, then click any calendar day.
 - To view all items for specific days: click a day when no draw event is selected (or if the draw event already has an item on that day).
 - Toggle one or more events by clicking their rows to highlight them; the calendar colors those days and the Items list aggregates their items.
-- Right‑click a colored day (while the event is selected) to delete that event’s item on that day.
+- Right‑click a colored day (while the event is selected) to delete that event's item on that day.
 - Hover over event color thumbnails (in Events header) for an instant tooltip with the event name.
-- Click the year badge to focus that year. Click “Today” to jump to the current month.
+- Click the year badge to focus that year. Click "Today" to jump to the current month.
 - The app persists:
   - Which events are highlighted
   - Whether the sidebar and panels are collapsed
+
+## Data Export/Import
+- **Export**: Visit `/log/export` to download all your log data as JSON
+- **Import**: Visit `/log/import` to paste and import JSON data
+- **Full API**: Use `/api/export/full-log` and `/api/import/full-log` for programmatic access
+- **Preserves all data**: Includes meals, feelings, stools, pills, and calculated nutritional information
+- **No reprocessing**: Imported data retains all AI-calculated macros and nutritional values
 
 ## Admin
 - Go to `/admin/` and log in with your superuser.
@@ -325,6 +332,38 @@ X-CSRFToken: <csrf-token>
 **Response:** `204 No Content`
 
 ### Export/Import API
+
+#### Export Full Log Data (JSON)
+```bash
+GET /api/export/full-log
+```
+**Response:** Complete JSON export of all user's log data including meals, feelings, stools, pills, and food items with all calculated nutritional data.
+
+#### Import Full Log Data (JSON)
+```bash
+POST /api/import/full-log
+Content-Type: application/json
+X-CSRFToken: <csrf-token>
+
+{
+  "version": 1,
+  "meals": [...],
+  "feelings": [...],
+  "stools": [...],
+  "pills": [...],
+  "food_items": [...]
+}
+```
+**Response:**
+```json
+{
+  "detail": "Import successful",
+  "meals_created": 15,
+  "feelings_created": 8,
+  "stools_created": 12,
+  "pills_created": 5
+}
+```
 
 #### Export Event (JSON)
 ```bash

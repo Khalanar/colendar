@@ -1,0 +1,245 @@
+{% load static %}
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Insights</title>
+    <link rel="stylesheet" href="{% static 'core/styles.css' %}" />
+  </head>
+  <body>
+    <div class="layout" style="grid-template-columns: 1fr;">
+      <section class="calendar-panel" style="padding:16px;">
+        <div class="log-panel">
+          <div class="panel-header"><h2 id="insightsTitle">Insights</h2></div>
+          <div class="panel-contents">
+            <div class="form-row" style="gap:12px;align-items:center;">
+              <div class="form-group">
+                <label>Outcome</label>
+                <select id="outcomeSelect">
+                  <option value="">Stool outcomes</option>
+                  <option value="feeling:anxiety">Anxiety</option>
+                  <option value="feeling:fatigue">Fatigue</option>
+                </select>
+              </div>
+              <div class="form-group">
+                <label>From</label>
+                <input type="date" id="fromDate" />
+              </div>
+              <div class="form-group">
+                <label>To</label>
+                <input type="date" id="toDate" />
+              </div>
+              <div class="form-group">
+                <label>Min n</label>
+                <input type="number" id="minN" min="1" placeholder="1" style="width:90px;" />
+              </div>
+              <label style="display:flex;align-items:center;gap:6px;">
+                <input type="checkbox" id="hideNeutral" /> Hide neutral (Δbad=0 and Δgood=0)
+              </label>
+              <button id="runInsights">Run</button>
+            </div>
+            <div id="insightsResults" style="margin-top:12px;"></div>
+          </div>
+        </div>
+        <div class="log-panel">
+          <div class="panel-header"><h2>Other insights</h2></div>
+          <div class="panel-contents">
+            <div class="item"><a href="/insights">Poop (bad and good)</a> · <a href="/insights?outcome=feeling:anxiety">Anxiety</a> · <a href="/insights?outcome=feeling:fatigue">Fatigue</a> · <a href="/log">Log</a> · <a href="/settings">Settings</a></div>
+          </div>
+        </div>
+      </section>
+    </div>
+    <script type="module">
+      function yyyymmdd(d) {
+        const y = d.getFullYear();
+        const m = String(d.getMonth()+1).padStart(2,'0');
+        const day = String(d.getDate()).padStart(2,'0');
+        return `${y}-${m}-${day}`;
+      }
+      function setDefaultDatesIfEmpty() {
+        const fromEl = document.getElementById('fromDate');
+        const toEl = document.getElementById('toDate');
+        if (!fromEl.value && !toEl.value) {
+          const today = new Date();
+          const yesterday = new Date(today.getTime() - 24*3600*1000);
+          fromEl.value = yyyymmdd(yesterday);
+          toEl.value = yyyymmdd(today);
+        }
+        // Initialize outcome selector from URL
+        const urlOutcome = new URLSearchParams(location.search).get('outcome') || '';
+        const sel = document.getElementById('outcomeSelect');
+        if (sel && Array.from(sel.options).some(o => o.value === urlOutcome)) {
+          sel.value = urlOutcome;
+        }
+      }
+      async function run() {
+        const q = new URLSearchParams();
+        const f = document.getElementById('fromDate').value; if (f) q.set('from', f);
+        const t = document.getElementById('toDate').value; if (t) q.set('to', t);
+        const minN = Number(document.getElementById('minN').value||'0');
+        const hideNeutral = document.getElementById('hideNeutral').checked;
+        const outcomeSelect = document.getElementById('outcomeSelect');
+        const outcomeParam = outcomeSelect ? outcomeSelect.value : (new URLSearchParams(location.search).get('outcome') || '');
+        if (outcomeParam) q.set('outcome', outcomeParam);
+        // Push state so links/bookmarks reflect current filters
+        const newUrl = `${location.pathname}?${q.toString()}`;
+        if (newUrl !== location.href) history.replaceState(null, '', newUrl);
+        const r = await fetch('/api/insights?' + q.toString());
+        const data = await r.json();
+        const el = document.getElementById('insightsResults');
+        el.innerHTML = '';
+        const fmtDelta = (v) => { const n = Number(v||0); const a = n>0 ? '↑' : (n<0 ? '↓' : '→'); return `${a} ${Math.abs(n).toFixed(2)}`; };
+        const notNeutral = (it) => !(Math.abs(Number(it.delta_bad||0))<1e-9 && Math.abs(Number(it.delta_good||0))<1e-9);
+        // Dynamic labels and title from API metadata
+        const meta = data.outcome_meta || {};
+        const labelBad = meta.label_bad || 'Bad stools';
+        const labelGood = meta.label_good || 'Good stools';
+        const title = meta.title || 'Insights';
+        const titleEl = document.getElementById('insightsTitle');
+        if (titleEl) titleEl.textContent = title;
+        function sec(title, rows) {
+          const d = document.createElement('div');
+          d.className = 'log-panel';
+          d.innerHTML = `<div class="panel-header"><h2>${title}</h2></div><div class="panel-contents">${rows}</div>`;
+          el.appendChild(d);
+        }
+        const isFeeling = (meta.kind||'').startsWith('feeling:');
+        if (!isFeeling) {
+          // Stool outcome: show delta bad/good
+          const dailyRows = (data.daily_food_effects||[]).filter(it => (it.n||0) >= minN && (!hideNeutral || notNeutral(it))).map(it => `<tr><td>${it.label}</td><td>${fmtDelta(it.delta_bad)}</td><td>${fmtDelta(it.delta_good)}</td><td>${it.n}</td></tr>`).join('');
+          const daily = dailyRows ? `<table class=\"table\"><thead><tr><th>Food</th><th>${labelBad}</th><th>${labelGood}</th><th>n</th></tr></thead><tbody>${dailyRows}</tbody></table>` : '<div class=\"empty-day\">No signals yet</div>';
+          sec('Daily food effects', daily);
+        } else {
+          // Feelings: show single metric Δ mean rank (only positive deltas); if empty, skip section
+          const dailyRows = (data.feeling_mean_effects_daily||[])
+            .filter(it => (it.n||0) >= minN && Number(it.delta_mean_rank||0) > 0)
+            .map(it => `<tr><td>${it.label}</td><td>${Number(it.delta_mean_rank||0).toFixed(2)}</td><td>${it.n}</td></tr>`)
+            .join('');
+          if (dailyRows) {
+            const head = `<tr><th>Food</th><th>Δ mean rank</th><th>n</th></tr>`;
+            const daily = `<table class=\"table\"><thead>${head}</thead><tbody>${dailyRows}</tbody></table>`;
+            sec('Daily food effects (Δ mean rank)', daily);
+          }
+        }
+        const macros = data.macro_effects.map(it => `<div class=\"item\">${it.label}: odds↑ bad ${it.odds.toFixed(2)} per ${it.per}</div>`).join('') || '';
+        const macrosGood = (data.macro_effects_good||[]).map(it => `<div class=\"item\">${it.label}: odds↑ good ${it.odds.toFixed(2)} per ${it.per}</div>`).join('') || '';
+        if ((data.macro_effects && data.macro_effects.length) || (data.macro_effects_good && data.macro_effects_good.length)) {
+          sec('Macro effects (daily slope)', (macros + macrosGood));
+        }
+
+        // New windowed effects
+        if (!isFeeling) {
+          if (Array.isArray(data.windowed_food_effects)) {
+            const rows = data.windowed_food_effects.map(w => {
+              const innerRows = (w.foods||[]).filter(it => (it.n||0) >= minN && (!hideNeutral || notNeutral(it))).map(it => `<tr><td>${it.label}</td><td>${fmtDelta(it.delta_bad)}</td><td>${fmtDelta(it.delta_good)}</td><td>${it.n}</td></tr>`).join('');
+              const inner = innerRows ? `<table class=\"table\"><thead><tr><th>Food</th><th>${labelBad}</th><th>${labelGood}</th><th>n</th></tr></thead><tbody>${innerRows}</tbody></table>` : '<div class=\"empty-day\">No signals yet</div>';
+              return `<div class=\"subsection\"><div class=\"subheader\">${w.window}</div>${inner}</div>`;
+            }).join('');
+            if (rows) sec('Food effects by time window', rows);
+          }
+        } else {
+          if (Array.isArray(data.feeling_mean_effects_windowed)) {
+            const rows = data.feeling_mean_effects_windowed.map(w => {
+              const innerRows = (w.foods||[])
+                .filter(it => (it.n||0) >= minN && Number(it.delta_mean_rank||0) > 0)
+                .map(it => `<tr><td>${it.label}</td><td>${Number(it.delta_mean_rank||0).toFixed(2)}</td><td>${it.n}</td></tr>`)
+                .join('');
+              const head = `<tr><th>Food</th><th>Δ mean rank</th><th>n</th></tr>`;
+              const inner = innerRows ? `<table class=\"table\"><thead>${head}</thead><tbody>${innerRows}</tbody></table>` : '<div class=\"empty-day\">No signals yet</div>';
+              return `<div class=\"subsection\"><div class=\"subheader\">${w.window}</div>${inner}</div>`;
+            }).join('');
+            if (rows) sec('Food effects by time window (Δ mean rank)', rows);
+          }
+        }
+
+        // Macro threshold effects (median split)
+        if (Array.isArray(data.macro_threshold_effects) && data.macro_threshold_effects.length) {
+          const rows = data.macro_threshold_effects.map(it => `<div class=\"item\">${it.label} (median ${it.median.toFixed(1)}): odds(high vs low) ${it.odds_high_vs_low.toFixed(2)}, riskΔ ${ (it.risk_diff_high_minus_low*100).toFixed(0)}% (n_low=${it.n_low}, n_high=${it.n_high})</div>`).join('');
+          sec('Macro thresholds (0–24h after meal)', rows);
+        } else {
+          sec('Macro thresholds (0–24h after meal)', '<div class=\"empty-day\">Not enough data</div>');
+        }
+
+        // Fat source effects
+        const fat = Array.isArray(data.fat_source_effects) ? data.fat_source_effects.map(it => `<div class=\"item\">${it.source}: bad stool rate ${(it.bad_rate*100).toFixed(0)}% (n=${it.n})</div>`).join('') : '';
+        const comp = data.fat_plant_vs_animal ? `<div class=\"item\">animal vs plant: odds ratio ${data.fat_plant_vs_animal.odds_ratio_animal_vs_plant.toFixed(2)}, riskΔ ${(data.fat_plant_vs_animal.risk_diff_animal_minus_plant*100).toFixed(0)}%</div>` : '';
+        if (fat || comp) sec('Fat source (0–24h after meal)', (fat || '') + comp);
+
+        // Combined 0–72h
+        if (!isFeeling) {
+          if (Array.isArray(data.combined_food_effects)) {
+            const innerRows = data.combined_food_effects.filter(it => (it.n||0) >= minN && (!hideNeutral || notNeutral(it))).map(it => `<tr><td>${it.label}</td><td>${fmtDelta(it.delta_bad)}</td><td>${fmtDelta(it.delta_good)}</td><td>${it.n}</td></tr>`).join('');
+            const rows = innerRows ? `<table class=\"table\"><thead><tr><th>Food</th><th>${labelBad}</th><th>${labelGood}</th><th>n</th></tr></thead><tbody>${innerRows}</tbody></table>` : '';
+            if (rows) sec('Food effects (combined 0–72h)', rows);
+          }
+        } else {
+          if (Array.isArray(data.feeling_mean_effects_combined)) {
+            const innerRows = data.feeling_mean_effects_combined
+              .filter(it => (it.n||0) >= minN && Number(it.delta_mean_rank||0) > 0)
+              .map(it => `<tr><td>${it.label}</td><td>${Number(it.delta_mean_rank||0).toFixed(2)}</td><td>${it.n}</td></tr>`)
+              .join('');
+            const head = `<tr><th>Food</th><th>Δ mean rank</th><th>n</th></tr>`;
+            const rows = innerRows ? `<table class=\"table\"><thead>${head}</thead><tbody>${innerRows}</tbody></table>` : '';
+            if (rows) sec('Food effects (combined 0–72h, Δ mean rank)', rows);
+          }
+        }
+
+        // Elimination effects (>=3 days off)
+        if (Array.isArray(data.elimination_effects) && data.elimination_effects.length) {
+          const rows = data.elimination_effects.map(it => `<div class=\"item\">${it.label}: bad ↓ ${(it.improvement_bad*100).toFixed(0)}% (on ${(it.rate_on_bad*100).toFixed(0)}% → off≥${it.threshold_days}d ${(it.rate_off_bad*100).toFixed(0)}%)${(it.improvement_good!=null?`, good ↑ ${ (it.improvement_good*100).toFixed(0)}% (on ${(it.rate_on_good*100).toFixed(0)}% → off ${ (it.rate_off_good*100).toFixed(0)}%)`:``)} ; n_on=${it.n_on}, n_off=${it.n_off}</div>`).join('');
+          sec('Elimination effects (>=3 days off)', rows);
+        }
+
+        // Legend
+        const legend = data.legend ? `<div class=\"legend\">${data.legend.delta_bad||''} · ${data.legend.delta_good||''}${data.legend.windows?` · Windows: ${(data.legend.windows||[]).join(', ')}`:''}</div>` : '';
+        sec('Legend', legend || '<div class=\"empty-day\">—</div>');
+
+        // When outcome is a feeling, show a simple daily series for debugging/visibility
+        if (isFeeling) {
+          const ser = Array.isArray(data.feeling_daily_series) ? data.feeling_daily_series : [];
+          const rows = ser.map(it => `<tr><td>${it.date}</td><td>${(Number(it.mean)||0).toFixed(2)}</td><td>${it.n}</td></tr>`).join('');
+          const table = rows ? `<table class=\"table\"><thead><tr><th>Date</th><th>Mean</th><th>n</th></tr></thead><tbody>${rows}</tbody></table>` : '<div class=\"empty-day\">No feelings logged in range</div>';
+          sec('Feeling daily series (mean, 0–5)', table);
+
+          // Day-level single metric: Δ mean intensity by exposure
+          const dmi = Array.isArray(data.feeling_mean_intensity_daily) ? data.feeling_mean_intensity_daily : [];
+          const dmiRows = dmi.filter(it => (it.n||0) >= minN).map(it => `<tr><td>${it.label}</td><td>${Number(it.delta_mean_intensity||0).toFixed(2)}</td><td>${it.n}</td></tr>`).join('');
+          const dmiTable = dmiRows ? `<table class=\"table\"><thead><tr><th>Food</th><th>Δ mean intensity</th><th>n</th></tr></thead><tbody>${dmiRows}</tbody></table>` : '<div class=\"empty-day\">No day-level signals</div>';
+          sec('Day-level Δ mean intensity (exposed vs not)', dmiTable);
+
+          // Simple list: foods most associated with higher/lower fatigue
+          const simple = Array.isArray(data.feeling_food_effects_simple) ? data.feeling_food_effects_simple : [];
+          const sRows = simple.filter(it => Number(it.delta_mean||0) > 0).map(it => `<tr><td>${it.label}</td><td>${Number(it.delta_mean||0).toFixed(2)}</td><td>${Number(it.mean_with||0).toFixed(2)} vs ${Number(it.mean_without||0).toFixed(2)}</td><td>${it.n_with}/${it.n_without}</td></tr>`).join('');
+          const sTable = sRows ? `<table class=\"table\"><thead><tr><th>Food</th><th>Δ mean</th><th>with vs without</th><th>n(with/without)</th></tr></thead><tbody>${sRows}</tbody></table>` : '<div class=\"empty-day\">No signals</div>';
+          sec('Simple: foods related to fatigue (Δ mean intensity)', sTable);
+
+          // High-fatigue rate among logged days (missing ignored)
+          const hrL = Array.isArray(data.feeling_high_rate_logged) ? data.feeling_high_rate_logged : [];
+          const hrLrows = hrL.filter(it => (it.n_with||0) >= minN && (it.n_without||0) >= minN && Number(it.delta_high_rate||0) > 0)
+            .map(it => `<tr><td>${it.label}</td><td>${(Number(it.delta_high_rate||0)*100).toFixed(0)}%</td><td>${(Number(it.p_with||0)*100).toFixed(0)}% vs ${(Number(it.p_without||0)*100).toFixed(0)}%</td><td>${it.n_with}/${it.n_without}</td></tr>`)
+            .join('');
+          if (hrLrows) {
+            const tbl = `<table class=\"table\"><thead><tr><th>Food</th><th>Δ high-rate</th><th>with vs without</th><th>n(with/without)</th></tr></thead><tbody>${hrLrows}</tbody></table>`;
+            sec('High-fatigue rate (logged days only)', tbl);
+          }
+
+          // High-fatigue rate across all days (missing treated as 0)
+          const hrA = Array.isArray(data.feeling_high_rate_all_days) ? data.feeling_high_rate_all_days : [];
+          const hrArows = hrA.filter(it => (it.n_with||0) >= minN && (it.n_without||0) >= minN && Number(it.delta_high_rate||0) > 0)
+            .map(it => `<tr><td>${it.label}</td><td>${(Number(it.delta_high_rate||0)*100).toFixed(0)}%</td><td>${(Number(it.p_with||0)*100).toFixed(0)}% vs ${(Number(it.p_without||0)*100).toFixed(0)}%</td><td>${it.n_with}/${it.n_without}</td></tr>`)
+            .join('');
+          if (hrArows) {
+            const tbl = `<table class=\"table\"><thead><tr><th>Food</th><th>Δ high-rate</th><th>with vs without</th><th>n(with/without)</th></tr></thead><tbody>${hrArows}</tbody></table>`;
+            sec('High-fatigue rate (all days; missing=0)', tbl);
+          }
+        }
+      }
+      document.getElementById('runInsights').addEventListener('click', run);
+      setDefaultDatesIfEmpty();
+      run();
+    </script>
+  </body>
+  </html>
+
+

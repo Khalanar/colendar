@@ -1,0 +1,204 @@
+{% load static %}
+<!doctype html>
+<html lang="en" class="{% block html_class %}{% endblock %}">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta http-equiv="Cache-Control" content="no-cache, no-store, must-revalidate" />
+    <meta http-equiv="Pragma" content="no-cache" />
+    <meta http-equiv="Expires" content="0" />
+    <title>{% block title %}Colendar{% endblock %}</title>
+    <link rel="stylesheet" href="{% static 'core/styles.css' %}" />
+    <script src="https://cdn.jsdelivr.net/npm/marked/marked.min.js"></script>
+    {% block extra_css %}{% endblock %}
+    {% block extra_js %}{% endblock %}
+  </head>
+  <body class="{% block body_class %}{% endblock %}">
+    <div id="app">
+      <header class="topbar">
+        <div class="topbar-left">
+          <h1>{% block page_title %}Colendar{% endblock %}{% if debug %} (local){% endif %}</h1>
+        </div>
+        <div class="topbar-right">
+          {% if user.is_authenticated %}
+            <div class="user-menu" id="userMenu" title="Loading missing macros...">
+              <span class="user-name">{{ user.username|default:user.email }}</span>
+              <div class="user-dropdown">
+                <a href="{% url 'index' %}" class="dropdown-item">Calendar</a>
+                <a href="{% url 'log_index' %}" class="dropdown-item">Log</a>
+                <a href="{% url 'insights_v3_page' %}" class="dropdown-item">Insights</a>
+                <a href="{% url 'settings' %}" class="dropdown-item">Settings</a>
+                <a href="{% url 'account_logout' %}" class="dropdown-item">Logout</a>
+              </div>
+            </div>
+          {% else %}
+            <a href="{% url 'account_login' %}" class="login-btn">Login</a>
+          {% endif %}
+          <div class="top-actions">
+            {% block top_actions %}
+              <button id="todayBtn">Today</button>
+            {% endblock %}
+            <button id="toggleSidebar">☰</button>
+          </div>
+        </div>
+
+        <!-- Mobile Navigation Menu -->
+        <div class="mobile-nav-menu" id="mobileNavMenu">
+          <div class="mobile-nav-header">
+            <h3>Menu</h3>
+            <button class="mobile-nav-close" onclick="closeMobileNav()">✕</button>
+          </div>
+          <div class="mobile-nav-content">
+            {% if user.is_authenticated %}
+              <a href="{% url 'index' %}" class="mobile-nav-item">
+                <span class="mobile-nav-icon">📅</span>
+                <span>Calendar</span>
+              </a>
+              <a href="{% url 'log_index' %}" class="mobile-nav-item">
+                <span class="mobile-nav-icon">📝</span>
+                <span>Log</span>
+              </a>
+              <a href="{% url 'meal_track_page' %}" class="mobile-nav-item">
+                <span class="mobile-nav-icon">🍽️</span>
+                <span>Track Meal</span>
+              </a>
+              <a href="{% url 'poop_track_page' %}" class="mobile-nav-item">
+                <span class="mobile-nav-icon">💩</span>
+                <span>Track Stool</span>
+              </a>
+              <a href="{% url 'insights_v3_page' %}" class="mobile-nav-item">
+                <span class="mobile-nav-icon">📊</span>
+                <span>Insights</span>
+              </a>
+              <a href="{% url 'log_export_page' %}" class="mobile-nav-item">
+                <span class="mobile-nav-icon">📤</span>
+                <span>Export Data</span>
+              </a>
+              <a href="{% url 'log_import_page' %}" class="mobile-nav-item">
+                <span class="mobile-nav-icon">📥</span>
+                <span>Import Data</span>
+              </a>
+              <a href="{% url 'settings' %}" class="mobile-nav-item">
+                <span class="mobile-nav-icon">⚙️</span>
+                <span>Settings</span>
+              </a>
+              <a href="{% url 'account_logout' %}" class="mobile-nav-item">
+                <span class="mobile-nav-icon">🚪</span>
+                <span>Logout</span>
+              </a>
+            {% else %}
+              <a href="{% url 'account_login' %}" class="mobile-nav-item">
+                <span class="mobile-nav-icon">🔑</span>
+                <span>Login</span>
+              </a>
+            {% endif %}
+          </div>
+        </div>
+      </header>
+
+      <!-- Mobile Navigation Overlay -->
+      <div class="mobile-nav-overlay" id="mobileNavOverlay"></div>
+
+      <main class="layout">
+        {% block content %}{% endblock %}
+      </main>
+    </div>
+
+    {% block scripts %}{% endblock %}
+
+    <script>
+      // Update user menu with missing macros (fast hover like meals)
+      async function updateUserMenuMacros() {
+        const userMenu = document.getElementById('userMenu');
+        if (!userMenu) return;
+
+        try {
+          // Get today's date
+          const today = new Date();
+          const todayStr = today.toISOString().split('T')[0];
+
+          // Fetch today's summary and targets
+          const [summaryResponse, targetsResponse] = await Promise.all([
+            fetch(`/api/log/summary?date=${todayStr}`),
+            fetch('/api/user/targets')
+          ]);
+
+          const summary = await summaryResponse.json();
+          const targets = await targetsResponse.json();
+
+          if (summary?.totals && targets) {
+            const totals = summary.totals;
+            const missing = {
+              calories: Math.max(0, (targets.target_calories || 0) - (totals.calories || 0)),
+              carbs: Math.max(0, (targets.target_carbs || 0) - (totals.carbs || 0)),
+              fat: Math.max(0, (targets.target_fat || 0) - (totals.fat || 0)),
+              protein: Math.max(0, (targets.target_protein || 0) - (totals.protein || 0)),
+              fiber: Math.max(0, (targets.target_fiber || 0) - (totals.fiber || 0))
+            };
+
+            const missingParts = [];
+            if (missing.calories > 0) missingParts.push(`Cal: -${missing.calories}`);
+            if (missing.carbs > 0) missingParts.push(`C: -${missing.carbs}`);
+            if (missing.fat > 0) missingParts.push(`F: -${missing.fat}`);
+            if (missing.protein > 0) missingParts.push(`P: -${missing.protein}`);
+            if (missing.fiber > 0) missingParts.push(`Fi: -${missing.fiber}`);
+
+            if (missingParts.length > 0) {
+              userMenu.title = `Today's missing: ${missingParts.join(', ')}`;
+            } else {
+              userMenu.title = `All targets met today!`;
+            }
+          } else {
+            userMenu.title = 'No data available';
+          }
+        } catch (error) {
+          console.error('Error updating user menu macros:', error);
+          userMenu.title = 'Error loading data';
+        }
+      }
+
+      // Update on page load
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', updateUserMenuMacros);
+      } else {
+        updateUserMenuMacros();
+      }
+
+      // Mobile navigation functions
+      function openMobileNav() {
+        const menu = document.getElementById('mobileNavMenu');
+        const overlay = document.getElementById('mobileNavOverlay');
+        if (menu) menu.classList.add('open');
+        if (overlay) overlay.classList.add('open');
+      }
+
+      function closeMobileNav() {
+        const menu = document.getElementById('mobileNavMenu');
+        const overlay = document.getElementById('mobileNavOverlay');
+        if (menu) menu.classList.remove('open');
+        if (overlay) overlay.classList.remove('open');
+      }
+
+      // Initialize mobile navigation
+      document.addEventListener('DOMContentLoaded', function() {
+        const isMobile = window.innerWidth <= 768;
+        const toggleBtn = document.getElementById('toggleSidebar');
+
+        if (isMobile && toggleBtn) {
+          // Create overlay for mobile nav
+          const overlay = document.createElement('div');
+          overlay.id = 'mobileNavOverlay';
+          overlay.className = 'mobile-nav-overlay';
+          overlay.onclick = closeMobileNav;
+          document.body.appendChild(overlay);
+
+          // Change hamburger button behavior on mobile
+          toggleBtn.onclick = function(e) {
+            e.preventDefault();
+            openMobileNav();
+          };
+        }
+      });
+    </script>
+  </body>
+</html>

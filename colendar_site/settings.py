@@ -232,3 +232,22 @@ SOCIALACCOUNT_PROVIDERS = {
         }
     }
 }
+
+# Console + file logging so API traces are visible while developing
+LOGGING = {
+    'version': 1,
+    'disable_existing_loggers': False,
+    'handlers': {
+        'console': { 'class': 'logging.StreamHandler', 'level': 'INFO' },
+        'file': {
+            'class': 'logging.FileHandler',
+            'level': 'INFO',
+            'filename': str(BASE_DIR / 'colendar.log'),
+            'encoding': 'utf-8',
+        },
+    },
+    'root': {
+        'handlers': ['console', 'file'],
+        'level': 'INFO',
+    },
+}
