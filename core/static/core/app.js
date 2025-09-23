@@ -489,6 +489,7 @@ function installObservers() {
 }
 
 function renderDayItemsPanel() {
+  console.log('renderDayItemsPanel called with state.dayItemsDate:', state.dayItemsDate);
   if (!state.dayItemsDate) {
     if (dayPanelEl) dayPanelEl.classList.remove('open');
     // clear previous active highlight
@@ -500,6 +501,7 @@ function renderDayItemsPanel() {
   if (dayPanelTitleEl) dayPanelTitleEl.textContent = `${formatDate(state.dayItemsDate)}`;
   dayItemsListEl.innerHTML = '';
   const items = getCachedItemsForDate(state.dayItemsDate);
+  console.log('renderDayItemsPanel: items for date', state.dayItemsDate, ':', items);
   // Sort items by start time first, then by event_id, then by id
   items.sort((a,b) => {
     if (a.time && b.time) {
@@ -1072,7 +1074,10 @@ function markCellsWithDatesAndFind() {
 }
 
 function getCachedItemsForDate(dateStr) { return state.itemsCache.get(dateStr) || []; }
-async function loadItemsForDate(dateStr) { const items = await api.get(`/api/items?date=${encodeURIComponent(dateStr)}`); state.itemsCache.set(dateStr, items); }
+async function loadItemsForDate(dateStr) {
+  const items = await api.get(`/api/items?date=${encodeURIComponent(dateStr)}`);
+  state.itemsCache.set(dateStr, items);
+}
 
 async function loadItemsForEvent(eventId) {
   const items = await api.get(`/api/items?event_id=${encodeURIComponent(eventId)}`);
@@ -1779,6 +1784,19 @@ function onCellClick(cell, dateStr, event) {
   if (isMobile && !isShiftClick && !isCommandClick) {
     // Mobile: show full-screen day view
     showMobileDayView(dateStr);
+    return;
+  }
+
+  // Handle log pages - let log.js handle the date selection
+  if (!isFullCalendarPage) {
+    console.log('Log page: Clicking date', dateStr);
+    // Call log.js selectDay function to handle both visual selection and data loading
+    if (window.selectDay) {
+      console.log('Calling window.selectDay with date:', dateStr);
+      window.selectDay(dateStr);
+    } else {
+      console.log('window.selectDay not available');
+    }
     return;
   }
 
@@ -2500,6 +2518,9 @@ async function boot() {
   if (!isFullCalendarPage) {
     // Minimal initialization for log pages - calendar is already rendered above
     console.log('Running minimal initialization for log page');
+
+    // For log pages, we don't need to load calendar items
+    // The log.js will handle loading the log data
     return;
   }
 
@@ -2790,7 +2811,8 @@ function formatDateShort(dateStr) {
   return `${months[m - 1]} ${d}`;
 }
 
-// Export functions to window for use by other scripts (like log.js)
+// Export functions and state to window for use by other scripts (like log.js)
 window.scrollToYear = scrollToYear;
 window.scrollToDate = scrollToDate;
 window.markCellsWithDatesAndFind = markCellsWithDatesAndFind;
+window.state = state;

@@ -64,6 +64,55 @@ class FoodItem(models.Model):
         return self.name
 
 
+class UserFood(models.Model):
+    """Centralized food database for users with nutritional data per 100g"""
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="user_foods")
+    name = models.CharField(max_length=200)
+    calories_per_100g = models.FloatField(default=0)
+    protein_per_100g = models.FloatField(default=0)
+    carbs_per_100g = models.FloatField(default=0)
+    fat_per_100g = models.FloatField(default=0)
+    fiber_per_100g = models.FloatField(default=0)
+
+    # Source tracking
+    SOURCE_CHOICES = [
+        ('gpt', 'GPT'),
+        ('import', 'Import'),
+        ('manual', 'Manual'),
+        ('migrated', 'Migrated from FoodItem'),
+    ]
+    source = models.CharField(max_length=20, choices=SOURCE_CHOICES, default='manual')
+
+    created_at = models.DateTimeField(default=timezone.now)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        unique_together = ['user', 'name']
+
+    def __str__(self) -> str:
+        return f"{self.name} ({self.source})"
+
+    def calculate_macros_for_weight(self, weight_grams):
+        """Calculate macros for a given weight in grams"""
+        if not weight_grams or weight_grams <= 0:
+            return {
+                'calories': 0,
+                'protein': 0,
+                'carbs': 0,
+                'fat': 0,
+                'fiber': 0
+            }
+
+        factor = weight_grams / 100.0
+        return {
+            'calories': self.calories_per_100g * factor,
+            'protein': self.protein_per_100g * factor,
+            'carbs': self.carbs_per_100g * factor,
+            'fat': self.fat_per_100g * factor,
+            'fiber': self.fiber_per_100g * factor
+        }
+
+
 class UserIntegration(models.Model):
     user = models.OneToOneField(User, on_delete=models.CASCADE, related_name="integration")
     openai_api_key = models.CharField(max_length=200, blank=True, default="")
@@ -90,21 +139,16 @@ class Meal(models.Model):
     updated_at = models.DateTimeField(auto_now=True)
 
     def total_macros(self) -> dict:
+        """Calculate total macros for the meal using the new calculation system"""
         totals = {"calories": 0.0, "protein": 0.0, "carbs": 0.0, "fat": 0.0, "fiber": 0.0}
         for mf in self.foods.all():
-            if any(v is not None for v in (getattr(mf, 'calories', None), getattr(mf, 'protein', None), getattr(mf, 'carbs', None), getattr(mf, 'fat', None), getattr(mf, 'fiber', None))):
-                totals["calories"] += getattr(mf, 'calories', 0.0) or 0.0
-                totals["protein"] += getattr(mf, 'protein', 0.0) or 0.0
-                totals["carbs"] += getattr(mf, 'carbs', 0.0) or 0.0
-                totals["fat"] += getattr(mf, 'fat', 0.0) or 0.0
-                totals["fiber"] += getattr(mf, 'fiber', 0.0) or 0.0
-            else:
-                w = mf.weight_grams or 0.0
-                totals["calories"] += (mf.food.calories_per_100g or 0.0) * w / 100.0
-                totals["protein"] += (mf.food.protein_per_100g or 0.0) * w / 100.0
-                totals["carbs"] += (mf.food.carbs_per_100g or 0.0) * w / 100.0
-                totals["fat"] += (mf.food.fat_per_100g or 0.0) * w / 100.0
-                totals["fiber"] += (mf.food.fiber_per_100g or 0.0) * w / 100.0
+            # Use the new calculation system
+            calculated = mf.get_calculated_macros()
+            totals["calories"] += calculated['calories']
+            totals["protein"] += calculated['protein']
+            totals["carbs"] += calculated['carbs']
+            totals["fat"] += calculated['fat']
+            totals["fiber"] += calculated['fiber']
         return {k: round(v, 2) for k, v in totals.items()}
 
     def to_dict(self) -> dict:
@@ -122,17 +166,59 @@ class Meal(models.Model):
 
 class MealFood(models.Model):
     meal = models.ForeignKey(Meal, on_delete=models.CASCADE, related_name="foods")
-    food = models.ForeignKey(FoodItem, on_delete=models.CASCADE, related_name="meal_usages")
+    food = models.ForeignKey(UserFood, on_delete=models.CASCADE, related_name="meal_usages")
     weight_grams = models.FloatField(null=True, blank=True)
     notes = models.CharField(max_length=255, blank=True)
     amount_text = models.CharField(max_length=120, blank=True)
+
+    # Legacy fields for backward compatibility during migration
+    # These will be removed in a future migration
     calories = models.FloatField(null=True, blank=True)
     protein = models.FloatField(null=True, blank=True)
     carbs = models.FloatField(null=True, blank=True)
     fat = models.FloatField(null=True, blank=True)
     fiber = models.FloatField(null=True, blank=True)
 
+    def get_calculated_macros(self):
+        """Calculate macros on-demand from UserFood data"""
+        if not self.weight_grams or self.weight_grams <= 0:
+            return {
+                'calories': 0,
+                'protein': 0,
+                'carbs': 0,
+                'fat': 0,
+                'fiber': 0
+            }
+        return self.food.calculate_macros_for_weight(self.weight_grams)
+
+    @property
+    def calculated_calories(self):
+        """Get calculated calories for this food item"""
+        return self.get_calculated_macros()['calories']
+
+    @property
+    def calculated_protein(self):
+        """Get calculated protein for this food item"""
+        return self.get_calculated_macros()['protein']
+
+    @property
+    def calculated_carbs(self):
+        """Get calculated carbs for this food item"""
+        return self.get_calculated_macros()['carbs']
+
+    @property
+    def calculated_fat(self):
+        """Get calculated fat for this food item"""
+        return self.get_calculated_macros()['fat']
+
+    @property
+    def calculated_fiber(self):
+        """Get calculated fiber for this food item"""
+        return self.get_calculated_macros()['fiber']
+
     def to_dict(self) -> dict:
+        """Return dict with calculated macros (not stored ones)"""
+        calculated = self.get_calculated_macros()
         return {
             "id": self.id,
             "meal_id": self.meal_id,
@@ -140,11 +226,11 @@ class MealFood(models.Model):
             "food_name": self.food.name,
             "weight_grams": self.weight_grams,
             "amount_text": self.amount_text,
-            "calories": self.calories,
-            "protein": self.protein,
-            "carbs": self.carbs,
-            "fat": self.fat,
-            "fiber": self.fiber,
+            "calories": calculated['calories'],
+            "protein": calculated['protein'],
+            "carbs": calculated['carbs'],
+            "fat": calculated['fat'],
+            "fiber": calculated['fiber'],
         }
 
 

@@ -17,7 +17,7 @@ import logging
 
 from .models import (
     Event, EventItem,
-    FoodItem, Meal, MealFood,
+    FoodItem, Meal, MealFood, UserFood,
     FeelingType, FeelingEntry,
     StoolEntry, PillType, PillIntake,
     UserIntegration, UserPreferences,
@@ -575,7 +575,7 @@ def meals_collection(request: HttpRequest):
             name = (fd.get('food_name') or fd.get('name') or '').strip()
             if not name:
                 continue
-            food, _ = FoodItem.objects.get_or_create(user=request.user, name=name, defaults=default_macros_for(name))
+            food, _ = UserFood.objects.get_or_create(user=request.user, name=name, defaults=default_macros_for(name))
             mf = MealFood.objects.create(
                 meal=meal,
                 food=food,
@@ -638,7 +638,7 @@ def meal_detail(request: HttpRequest, meal_id: int):
                 name = (fd.get('food_name') or fd.get('name') or '').strip()
                 if not name:
                     continue
-                food, _ = FoodItem.objects.get_or_create(user=request.user, name=name, defaults=default_macros_for(name))
+                food, _ = UserFood.objects.get_or_create(user=request.user, name=name, defaults=default_macros_for(name))
                 MealFood.objects.create(
                     meal=meal,
                     food=food,
@@ -1008,13 +1008,13 @@ def insights_v3_api(request: HttpRequest) -> HttpResponse:
                 is_good = is_good_stool(stool.bristol, stool.urgency, getattr(stool, 'fatty', False), getattr(stool, 'soft_tail', False))
                 is_bad = is_bad_stool(stool.bristol, stool.urgency, getattr(stool, 'fatty', False), getattr(stool, 'soft_tail', False))
 
-                # Record meal-stool pair with macro data
+                # Record meal-stool pair with macro data using new calculation system
                 meal_macros = {
-                    'calories': sum(mf.calories or 0 for mf in meal.foods.all()),
-                    'carbs': sum(mf.carbs or 0 for mf in meal.foods.all()),
-                    'fat': sum(mf.fat or 0 for mf in meal.foods.all()),
-                    'protein': sum(mf.protein or 0 for mf in meal.foods.all()),
-                    'fiber': sum(mf.fiber or 0 for mf in meal.foods.all())
+                    'calories': sum(mf.get_calculated_macros()['calories'] for mf in meal.foods.all()),
+                    'carbs': sum(mf.get_calculated_macros()['carbs'] for mf in meal.foods.all()),
+                    'fat': sum(mf.get_calculated_macros()['fat'] for mf in meal.foods.all()),
+                    'protein': sum(mf.get_calculated_macros()['protein'] for mf in meal.foods.all()),
+                    'fiber': sum(mf.get_calculated_macros()['fiber'] for mf in meal.foods.all())
                 }
 
                 meal_stool_pairs.append({
@@ -1162,11 +1162,11 @@ def insights_v3_api(request: HttpRequest) -> HttpResponse:
     all_meals = []
     for meal in meals_qs:
         meal_macros = {
-            'calories': sum(mf.calories or 0 for mf in meal.foods.all()),
-            'carbs': sum(mf.carbs or 0 for mf in meal.foods.all()),
-            'fat': sum(mf.fat or 0 for mf in meal.foods.all()),
-            'protein': sum(mf.protein or 0 for mf in meal.foods.all()),
-            'fiber': sum(mf.fiber or 0 for mf in meal.foods.all())
+            'calories': sum(mf.get_calculated_macros()['calories'] for mf in meal.foods.all()),
+            'carbs': sum(mf.get_calculated_macros()['carbs'] for mf in meal.foods.all()),
+            'fat': sum(mf.get_calculated_macros()['fat'] for mf in meal.foods.all()),
+            'protein': sum(mf.get_calculated_macros()['protein'] for mf in meal.foods.all()),
+            'fiber': sum(mf.get_calculated_macros()['fiber'] for mf in meal.foods.all())
         }
         all_meals.append({
             'date': meal.date.isoformat(),
@@ -1288,11 +1288,12 @@ def insights_api(request: HttpRequest) -> HttpResponse:
         day = m.date.isoformat()
         for mf in m.foods.all():
             exposure_by_day[day].add((mf.food.name or '').strip().lower())
-            macro_by_day[day]['calories'] += mf.calories or 0
-            macro_by_day[day]['carbs'] += mf.carbs or 0
-            macro_by_day[day]['fat'] += mf.fat or 0
-            macro_by_day[day]['protein'] += mf.protein or 0
-            macro_by_day[day]['fiber'] += mf.fiber or 0
+            calculated = mf.get_calculated_macros()
+            macro_by_day[day]['calories'] += calculated['calories']
+            macro_by_day[day]['carbs'] += calculated['carbs']
+            macro_by_day[day]['fat'] += calculated['fat']
+            macro_by_day[day]['protein'] += calculated['protein']
+            macro_by_day[day]['fiber'] += calculated['fiber']
 
     # Compute deltas per top exposures (simple mean difference)
     def avg(lst):
@@ -1427,18 +1428,20 @@ def insights_api(request: HttpRequest) -> HttpResponse:
     for idx, mwrap in enumerate(meals_list):
         m = mwrap['obj']
         m_dt = mwrap['dt']
-        # Meal macros
+        # Meal macros using new calculation system
         m_totals = {'calories':0.0,'carbs':0.0,'fat':0.0,'protein':0.0,'fiber':0.0}
         foods_in_meal = []
         plant_fat, animal_fat = 0.0, 0.0
         for mf in m.foods.all():
             name = (mf.food.name or '').strip()
             foods_in_meal.append(name.lower())
-            c = mf.calories or 0.0
-            p = mf.protein or 0.0
-            cb = mf.carbs or 0.0
-            f = mf.fat or 0.0
-            fi = mf.fiber or 0.0
+            # Use new calculation system
+            calculated = mf.get_calculated_macros()
+            c = calculated['calories']
+            p = calculated['protein']
+            cb = calculated['carbs']
+            f = calculated['fat']
+            fi = calculated['fiber']
             m_totals['calories'] += c
             m_totals['carbs'] += cb
             m_totals['fat'] += f
@@ -2112,11 +2115,9 @@ def insights_v2_api(request: HttpRequest) -> HttpResponse:
         day = m.date.isoformat()
         for mf in m.foods.all():
             exposure_by_day[day].add((mf.food.name or '').strip().lower())
-            # prefer per-item calories if present, else derive from per-100g * weight
-            cal = mf.calories
-            if cal is None and (mf.food.calories_per_100g or 0) and (mf.weight_grams or 0):
-                cal = (mf.food.calories_per_100g or 0.0) * (mf.weight_grams or 0.0) / 100.0
-            calories_by_day[day] += (cal or 0.0)
+            # Use new calculation system for calories
+            cal = mf.get_calculated_macros()['calories']
+            calories_by_day[day] += cal
 
     def goodness(b: int) -> float:
         try:
@@ -2279,11 +2280,262 @@ def parse_meal_text(request: HttpRequest):
     text = (data.get('text') or '').strip()
     if not text:
         return JsonResponse({'detail': 'text required'}, status=422)
-    # If user has an OpenAI key, try to parse via OpenAI; fallback to heuristic
+    # First, try to parse using Nutritionix natural language API (fast path)
     print("[log] parse_meal_text called text=", text)
+
+    # Check if user has Nutritionix configured
     try:
         integ = UserIntegration.objects.filter(user=request.user).first()
         provider = integ.parser_provider if integ else 'openai'
+        nutritionix_app_id = (integ.nutritionix_app_id or '').strip() if integ else ''
+        nutritionix_api_key = (integ.nutritionix_api_key or '').strip() if integ else ''
+    except Exception:
+        provider = 'openai'
+        nutritionix_app_id = ''
+        nutritionix_api_key = ''
+
+    # Try Nutritionix first for natural language processing
+    if provider == 'nutritionix' and nutritionix_app_id and nutritionix_api_key:
+        try:
+            print("[log] 🚀 PARSER: Using Nutritionix natural language API")
+            print(f"[log] 📝 Input text: {repr(text)}")
+            import requests
+            headers = {
+                'x-app-id': nutritionix_app_id,
+                'x-app-key': nutritionix_api_key,
+                'Content-Type': 'application/json',
+            }
+            resp = requests.post('https://trackapi.nutritionix.com/v2/natural/nutrients',
+                               json={'query': text}, headers=headers, timeout=12)
+            resp.raise_for_status()
+            data_nx = resp.json()
+            print(f"[log] 🔍 Nutritionix raw response: {data_nx}")
+
+            foods = []
+            for f in data_nx.get('foods', []):
+                # Get the serving size that Nutritionix returned
+                serving_weight = f.get('serving_weight_grams', 100)  # Default to 100g if not provided
+
+                # Calculate per-100g values from Nutritionix response
+                if serving_weight > 0:
+                    factor = 100.0 / serving_weight
+                    per_100g_calories = f.get('nf_calories', 0) * factor
+                    per_100g_protein = f.get('nf_protein', 0) * factor
+                    per_100g_carbs = f.get('nf_total_carbohydrate', 0) * factor
+                    per_100g_fat = f.get('nf_total_fat', 0) * factor
+                    per_100g_fiber = f.get('nf_dietary_fiber', 0) * factor
+                else:
+                    per_100g_calories = f.get('nf_calories', 0)
+                    per_100g_protein = f.get('nf_protein', 0)
+                    per_100g_carbs = f.get('nf_total_carbohydrate', 0)
+                    per_100g_fat = f.get('nf_total_fat', 0)
+                    per_100g_fiber = f.get('nf_dietary_fiber', 0)
+
+                # Try to extract the original weight from the text using robust regex
+                import re
+                food_name = f.get('food_name', '').lower()
+                original_weight = None
+
+                # Look for weight patterns in the original text with multiple strategies
+                text_lower = text.lower()
+
+                # Strategy 1: Look for exact food name matches with weights
+                weight_patterns = [
+                    rf"{re.escape(food_name)}\s*\((\d+(?:\.\d+)?)\s*g\)",  # "food (25g)"
+                    rf"(\d+(?:\.\d+)?)\s*g\s+{re.escape(food_name)}",      # "25g food"
+                    rf"{re.escape(food_name)}\s+(\d+(?:\.\d+)?)\s*g",       # "food 25g"
+                ]
+
+                for pattern in weight_patterns:
+                    match = re.search(pattern, text_lower)
+                    if match:
+                        original_weight = float(match.group(1))
+                        print(f"[log] 🔍 Found weight {original_weight}g for {food_name} using pattern: {pattern}")
+                        break
+
+                # Strategy 2: If no exact match, try partial food name matching
+                if original_weight is None:
+                    # Split food name into words and try matching each word
+                    food_words = food_name.split()
+                    for word in food_words:
+                        if len(word) > 3:  # Only try words longer than 3 characters
+                            partial_patterns = [
+                                rf"{re.escape(word)}\s*\((\d+(?:\.\d+)?)\s*g\)",
+                                rf"(\d+(?:\.\d+)?)\s*g\s+{re.escape(word)}",
+                                rf"{re.escape(word)}\s+(\d+(?:\.\d+)?)\s*g",
+                            ]
+                            for pattern in partial_patterns:
+                                match = re.search(pattern, text_lower)
+                                if match:
+                                    original_weight = float(match.group(1))
+                                    print(f"[log] 🔍 Found weight {original_weight}g for {food_name} using partial match: {word}")
+                                    break
+                            if original_weight is not None:
+                                break
+
+                # Strategy 3: Look for any weight in the same line as the food
+                if original_weight is None:
+                    # Find the line containing this food
+                    for line in text.split('\n'):
+                        line_lower = line.lower()
+                        if any(word in line_lower for word in food_name.split() if len(word) > 3):
+                            # Look for any weight pattern in this line
+                            weight_match = re.search(r'(\d+(?:\.\d+)?)\s*g', line_lower)
+                            if weight_match:
+                                original_weight = float(weight_match.group(1))
+                                print(f"[log] 🔍 Found weight {original_weight}g for {food_name} in same line: {line.strip()}")
+                                break
+
+                # Strategy 4: If still no weight found, use the serving weight from Nutritionix
+                if original_weight is None:
+                    original_weight = serving_weight
+                    print(f"[log] ⚠️ No weight found for {food_name}, using Nutritionix serving: {serving_weight}g")
+
+                # Calculate macros for the original weight using per-100g values
+                weight_factor = original_weight / 100.0
+                calculated_calories = per_100g_calories * weight_factor
+                calculated_protein = per_100g_protein * weight_factor
+                calculated_carbs = per_100g_carbs * weight_factor
+                calculated_fat = per_100g_fat * weight_factor
+                calculated_fiber = per_100g_fiber * weight_factor
+
+                foods.append({
+                    'name': f.get('food_name'),
+                    'weight_grams': original_weight,
+                    'calories': calculated_calories,
+                    'protein': calculated_protein,
+                    'carbs': calculated_carbs,
+                    'fat': calculated_fat,
+                    'fiber': calculated_fiber,
+                    'amount_text': None
+                })
+
+                print(f"[log] 🔍 {f.get('food_name')}: Nutritionix serving={serving_weight}g, original={original_weight}g, per-100g={per_100g_calories:.1f} cal")
+
+            foods = [f for f in foods if f['name']]
+            if foods:
+                # Check for potential issues that might indicate we should fall back to GPT
+                fallback_reasons = []
+
+                # Check 1: Are we using too many Nutritionix default servings?
+                default_servings = sum(1 for f in foods if f['weight_grams'] == serving_weight)
+                if default_servings > len(foods) * 0.5:  # More than 50% are default servings
+                    fallback_reasons.append(f"Too many default servings ({default_servings}/{len(foods)})")
+
+                # Check 2: Are the weights significantly different from what we expected?
+                # Count how many foods have weights that don't match common patterns
+                unexpected_weights = 0
+                for f in foods:
+                    weight = f['weight_grams']
+                    # Check if weight is a "standard" serving size (common Nutritionix defaults)
+                    standard_servings = [12, 15, 16, 20, 28, 30, 32, 40, 50, 60, 80, 100, 120, 150, 200]
+                    if weight in standard_servings and weight != serving_weight:
+                        unexpected_weights += 1
+
+                if unexpected_weights > len(foods) * 0.3:  # More than 30% have unexpected weights
+                    fallback_reasons.append(f"Too many unexpected weights ({unexpected_weights}/{len(foods)})")
+
+                # Check 3: Are the nutritional values suspiciously low or high?
+                suspicious_nutrition = 0
+                for f in foods:
+                    if f['calories'] < 1 or f['calories'] > 1000:  # Very low or very high calories
+                        suspicious_nutrition += 1
+
+                if suspicious_nutrition > len(foods) * 0.4:  # More than 40% have suspicious nutrition
+                    fallback_reasons.append(f"Too many suspicious nutrition values ({suspicious_nutrition}/{len(foods)})")
+
+                # If we have multiple issues, fall back to GPT
+                if len(fallback_reasons) >= 2:
+                    print(f"[log] ⚠️ PARSER: Nutritionix has quality issues, falling back to GPT:")
+                    for reason in fallback_reasons:
+                        print(f"[log]   - {reason}")
+                    # Don't return, continue to GPT fallback
+                else:
+                    print(f"[log] ✅ PARSER: Nutritionix SUCCESS - parsed {len(foods)} foods with corrected weights")
+                    for food in foods:
+                        print(f"[log]   - {food['name']}: {food['weight_grams']}g, {food['calories']:.1f} cal")
+                    return JsonResponse({'foods': foods, 'original_text': text})
+            else:
+                print("[log] ⚠️ PARSER: Nutritionix returned no foods")
+        except Exception as e:
+            print(f"[log] ❌ PARSER: Nutritionix FAILED - {e}")
+    else:
+        print(f"[log] ⏭️ PARSER: Skipping Nutritionix - provider={provider}, has_creds={bool(nutritionix_app_id and nutritionix_api_key)}")
+
+    # Fallback: try to match foods from existing database (simple fast path)
+    existing_foods = UserFood.objects.filter(user=request.user)
+    matched_foods = []
+
+    # Simple heuristic: look for exact food names in text
+    text_lower = text.lower()
+    import re
+
+    for food in existing_foods:
+        food_name_lower = food.name.lower()
+
+        # Check if food name appears in text (exact match)
+        if food_name_lower in text_lower:
+            # Try to extract weight from text
+            weight = None
+            amount_text = None
+
+            try:
+                # Pattern 1: "food (25g)" - exact weight in parentheses
+                weight_pattern1 = rf"{re.escape(food_name_lower)}\s*\((\d+(?:\.\d+)?)\s*g\)"
+                match1 = re.search(weight_pattern1, text_lower)
+                if match1:
+                    weight = float(match1.group(1))
+                    amount_text = f"({weight}g)"
+
+                # Pattern 2: "25g food" - weight before food name
+                if not weight:
+                    weight_pattern2 = rf"(\d+(?:\.\d+)?)\s*g\s+{re.escape(food_name_lower)}"
+                    match2 = re.search(weight_pattern2, text_lower)
+                    if match2:
+                        weight = float(match2.group(1))
+                        amount_text = f"({weight}g)"
+
+                # Default estimate if no weight found
+                if not weight:
+                    weight = 25  # Default 25g
+                    amount_text = "estimated"
+
+                if weight and weight > 0:
+                    # Calculate macros for this weight
+                    macros = food.calculate_macros_for_weight(weight)
+                    matched_foods.append({
+                        'name': food.name,
+                        'weight_grams': weight,
+                        'calories': macros['calories'],
+                        'protein': macros['protein'],
+                        'carbs': macros['carbs'],
+                        'fat': macros['fat'],
+                        'fiber': macros['fiber'],
+                        'amount_text': amount_text
+                    })
+            except Exception as e:
+                print(f"[log] Error matching food {food.name}: {e}")
+                continue
+
+    # Count food lines for comparison
+    food_lines = [line for line in text.split('\n') if line.strip() and (line.strip().startswith('•') or line.strip().startswith('-'))]
+
+    print(f"[log] 🔍 DATABASE FAST PATH analysis:")
+    print(f"[log] - Found {len(matched_foods)} foods in database: {[f['name'] for f in matched_foods]}")
+    print(f"[log] - Detected {len(food_lines)} food lines: {food_lines}")
+
+    if matched_foods and len(matched_foods) == len(food_lines):
+        print("[log] ✅ PARSER: Database fast path SUCCESS - found all foods in database")
+        for food in matched_foods:
+            print(f"[log]   - {food['name']}: {food['weight_grams']}g, {food['calories']} cal")
+        return JsonResponse({'foods': matched_foods, 'original_text': text})
+    elif matched_foods:
+        print(f"[log] ⚠️ PARSER: Database fast path PARTIAL - found {len(matched_foods)}/{len(food_lines)} foods, falling back to GPT")
+    else:
+        print("[log] ❌ PARSER: Database fast path FAILED - no foods found, falling back to GPT")
+
+    # If user has an OpenAI key, try to parse via OpenAI; fallback to heuristic
+    try:
         api_key = (integ.openai_api_key or '').strip() if integ else ''
     except Exception:
         provider = 'openai'
@@ -2291,6 +2543,8 @@ def parse_meal_text(request: HttpRequest):
 
     if provider == 'openai' and api_key:
         try:
+            print("[log] 🤖 PARSER: Using OpenAI GPT for meal parsing")
+            print(f"[log] 📝 Input text: {repr(text)}")
             # Lazy import to avoid dependency when unused
             from openai import OpenAI
             client = OpenAI(api_key=api_key)
@@ -2310,7 +2564,7 @@ def parse_meal_text(request: HttpRequest):
                 temperature=0.2,
             )
             content = resp.choices[0].message.content or ''
-            print("[log] OpenAI raw content length=", len(content))
+            print(f"[log] 📊 OpenAI raw content length: {len(content)}")
 
             # Try strict JSON first; otherwise extract the first JSON object/array
             parsed = None
@@ -2361,10 +2615,16 @@ def parse_meal_text(request: HttpRequest):
             foods = [unify_food(f) for f in (parsed.get('foods') or [])]
             foods = [f for f in foods if f['name']]
             if foods:
+                print(f"[log] ✅ PARSER: OpenAI SUCCESS - parsed {len(foods)} foods")
+                for food in foods:
+                    print(f"[log]   - {food.get('name', 'Unknown')}: {food.get('weight_grams', 0)}g, {food.get('calories', 0)} cal")
                 return JsonResponse({'foods': foods, 'original_text': text})
+            else:
+                print("[log] ⚠️ PARSER: OpenAI returned no foods")
         except Exception as e:
-            # Fall back to heuristic if OpenAI fails
-            print("[warn] OpenAI parsing failed:", repr(e))
+            print(f"[log] ❌ PARSER: OpenAI FAILED - {e}")
+    else:
+        print(f"[log] ⏭️ PARSER: Skipping OpenAI - provider={provider}, has_key={bool(api_key)}")
 
     # Nutritionix option
     if provider == 'nutritionix' and integ and integ.nutritionix_app_id and integ.nutritionix_api_key:
@@ -2464,7 +2724,7 @@ def export_full_log(request: HttpRequest):
     feelings = FeelingEntry.objects.filter(user=request.user).select_related('type')
     stools = StoolEntry.objects.filter(user=request.user)
     pills = PillIntake.objects.filter(user=request.user).select_related('pill')
-    food_items = FoodItem.objects.filter(user=request.user)
+    food_items = UserFood.objects.filter(user=request.user)
     payload = {
         'version': 1,
         'meals': [m.to_dict() for m in meals],
@@ -2498,7 +2758,7 @@ def import_full_log(request: HttpRequest):
         name = (fi.get('name') or '').strip()
         if not name:
             continue
-        obj, _ = FoodItem.objects.get_or_create(user=request.user, name=name, defaults={
+        obj, _ = UserFood.objects.get_or_create(user=request.user, name=name, defaults={
             'calories_per_100g': fi.get('calories_per_100g') or 0.0,
             'protein_per_100g': fi.get('protein_per_100g') or 0.0,
             'carbs_per_100g': fi.get('carbs_per_100g') or 0.0,
@@ -2540,7 +2800,29 @@ def import_full_log(request: HttpRequest):
             fname = (fd.get('food_name') or '').strip()
             fobj = name_to_food.get(fname.lower())
             if not fobj:
-                fobj, _ = FoodItem.objects.get_or_create(user=request.user, name=fname)
+                # Create UserFood with macros from the meal food data
+                # This ensures we don't create foods with zero macros
+                fobj, created = UserFood.objects.get_or_create(
+                    user=request.user,
+                    name=fname,
+                    defaults={
+                        'calories_per_100g': 0.0,  # Will be calculated from meal data
+                        'protein_per_100g': 0.0,
+                        'carbs_per_100g': 0.0,
+                        'fat_per_100g': 0.0,
+                        'fiber_per_100g': 0.0,
+                        'source': 'import'
+                    }
+                )
+                if created and fd.get('weight_grams') and fd.get('weight_grams') > 0:
+                    # Calculate per-100g values from the meal food data
+                    weight = fd.get('weight_grams')
+                    fobj.calories_per_100g = (fd.get('calories') or 0) * 100 / weight
+                    fobj.protein_per_100g = (fd.get('protein') or 0) * 100 / weight
+                    fobj.carbs_per_100g = (fd.get('carbs') or 0) * 100 / weight
+                    fobj.fat_per_100g = (fd.get('fat') or 0) * 100 / weight
+                    fobj.fiber_per_100g = (fd.get('fiber') or 0) * 100 / weight
+                    fobj.save()
                 name_to_food[fname.lower()] = fobj
             MealFood.objects.create(
                 meal=obj,

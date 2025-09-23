@@ -99,10 +99,31 @@ async function refreshCalendarIndicators() {
 async function selectDay(dateStr) {
   dayPanelEl.classList.add('open');
   dayPanelTitleEl.textContent = `Log for ${formatDate(dateStr)}`;
-  // Let app.js handle calendar highlighting
-  if (window.selectDay) {
-    window.selectDay(dateStr);
+
+  // Set the selected date in the global state
+  if (window.state) {
+    window.state.selectedDates.clear();
+    window.state.selectedDates.add(dateStr);
+    window.state.dayItemsDate = dateStr;
+
+    // Update visual selection with retry logic
+    document.querySelectorAll('.cell.day-active').forEach(el => el.classList.remove('day-active'));
+
+    // Try to find the cell, with retry if not found
+    let cell = document.querySelector(`[data-date="${dateStr}"]`);
+    if (!cell) {
+      // Wait a bit and try again
+      setTimeout(() => {
+        cell = document.querySelector(`[data-date="${dateStr}"]`);
+        if (cell) {
+          cell.classList.add('day-active');
+        }
+      }, 100);
+    } else {
+      cell.classList.add('day-active');
+    }
   }
+
   await loadDay(dateStr);
 }
 
@@ -230,7 +251,7 @@ function hookButtons() {
     btn.addEventListener('click', async (e) => {
       const id = e.currentTarget.getAttribute('data-id');
       await api.del(`/api/log/stools/${id}`);
-      await loadDay(state.selectedDate);
+      await loadDay(getCurrentDate());
       await refreshCalendarIndicators();
     });
   });
@@ -238,7 +259,7 @@ function hookButtons() {
     btn.addEventListener('click', async (e) => {
       const id = e.currentTarget.getAttribute('data-id');
       await api.del(`/api/log/meals/${id}`);
-      await loadDay(state.selectedDate);
+      await loadDay(getCurrentDate());
       await refreshCalendarIndicators();
     });
   });
@@ -301,12 +322,12 @@ mealForm?.addEventListener('submit', async (e) => {
   if (editingMealId) {
     await api.patch(`/api/log/meals/${editingMealId}`, { time, original_text, foods });
   } else {
-    await api.post('/api/log/meals', { date: state.selectedDate, time, original_text, foods });
+    await api.post('/api/log/meals', { date: getCurrentDate(), time, original_text, foods });
   }
   mealDialog.close();
   mealText.value = '';
   mealTime.value = '';
-  await loadDay(state.selectedDate);
+  await loadDay(getCurrentDate());
   await refreshCalendarIndicators();
   btn.disabled = false; btn.textContent = prev;
   editingMealId = null;
@@ -328,12 +349,12 @@ const feelingIntensity = document.getElementById('feelingIntensity');
 document.getElementById('cancelFeeling')?.addEventListener('click', () => feelingDialog.close());
 feelingForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  await api.post('/api/log/feelings', { date: state.selectedDate, time: feelingTime.value||null, type_name: (feelingName.value||'').trim(), intensity: Number(feelingIntensity.value||'0') });
+  await api.post('/api/log/feelings', { date: getCurrentDate(), time: feelingTime.value||null, type_name: (feelingName.value||'').trim(), intensity: Number(feelingIntensity.value||'0') });
   feelingDialog.close();
   feelingName.value = '';
   feelingTime.value = '';
   feelingIntensity.value = '3';
-  await loadDay(state.selectedDate);
+  await loadDay(getCurrentDate());
   await refreshCalendarIndicators();
 });
 function openFeelingDialog() { feelingTime.value = nowHHMM(); feelingDialog.showModal(); }
@@ -348,10 +369,24 @@ const stoolFatty = document.getElementById('stoolFatty');
 const stoolQuantity = document.getElementById('stoolQuantity');
 const stoolSoftTail = document.getElementById('stoolSoftTail');
 const stoolSmell = document.getElementById('stoolSmell');
+
+// Helper function to get the current selected date or today's date
+function getCurrentDate() {
+  // Check if state is available and has selected dates
+  if (window.state && window.state.selectedDates && window.state.selectedDates.size > 0) {
+    return Array.from(window.state.selectedDates)[0];
+  } else {
+    // Fallback to today's date in YYYY-MM-DD format
+    const today = new Date();
+    return today.getFullYear() + '-' +
+           String(today.getMonth() + 1).padStart(2, '0') + '-' +
+           String(today.getDate()).padStart(2, '0');
+  }
+}
 document.getElementById('cancelStool')?.addEventListener('click', () => stoolDialog.close());
 stoolForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  await api.post('/api/log/stools', { date: state.selectedDate, time: stoolTime.value||null, bristol: Number(stoolBristol.value||'4'), quantity: Number(stoolQuantity.value||'1'), urgency: stoolUrgency.value===''?null:Number(stoolUrgency.value), floats: stoolFloats.checked, fatty: stoolFatty.checked, soft_tail: stoolSoftTail.checked, smell: stoolSmell.value===''?null:Number(stoolSmell.value) });
+  await api.post('/api/log/stools', { date: getCurrentDate(), time: stoolTime.value||null, bristol: Number(stoolBristol.value||'4'), quantity: Number(stoolQuantity.value||'1'), urgency: stoolUrgency.value===''?null:Number(stoolUrgency.value), floats: stoolFloats.checked, fatty: stoolFatty.checked, soft_tail: stoolSoftTail.checked, smell: stoolSmell.value===''?null:Number(stoolSmell.value) });
   stoolDialog.close();
   stoolTime.value = '';
   stoolBristol.value = '4';
@@ -361,7 +396,7 @@ stoolForm?.addEventListener('submit', async (e) => {
   stoolFatty.checked = false;
   stoolSoftTail.checked = false;
   stoolSmell.value = '';
-  await loadDay(state.selectedDate);
+  await loadDay(getCurrentDate());
   await refreshCalendarIndicators();
 });
 function openStoolDialog() { stoolTime.value = nowHHMM(); stoolDialog.showModal(); }
@@ -374,15 +409,19 @@ const pillTime = document.getElementById('pillTime');
 document.getElementById('cancelPill')?.addEventListener('click', () => pillDialog.close());
 pillForm?.addEventListener('submit', async (e) => {
   e.preventDefault();
-  await api.post('/api/log/pills', { date: state.selectedDate, time: pillTime.value||null, pill_name: (pillName.value||'').trim(), dose: (pillDose.value||'').trim() });
+  await api.post('/api/log/pills', { date: getCurrentDate(), time: pillTime.value||null, pill_name: (pillName.value||'').trim(), dose: (pillDose.value||'').trim() });
   pillDialog.close();
   pillName.value = '';
   pillDose.value = '';
   pillTime.value = '';
-  await loadDay(state.selectedDate);
+  await loadDay(getCurrentDate());
   await refreshCalendarIndicators();
 });
 function openPillDialog() { pillTime.value = nowHHMM(); pillDialog.showModal(); }
+
+// Export functions for use by app.js
+window.loadDay = loadDay;
+window.selectDay = selectDay;
 
 // Initial setup - let app.js handle calendar rendering
 // Load calendar summary and select today after app.js has rendered the calendar
